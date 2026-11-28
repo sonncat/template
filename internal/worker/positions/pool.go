@@ -92,17 +92,51 @@ func (p *WorkerPool) runWorker() {
 				return
 			}
 
-			if !p.scanner.queue.claim(item) {
-				continue
-			}
-			if p.scanner.cooldown != nil && !p.scanner.cooldown.ready(item.trip.TripID) {
-				p.scanner.queue.finish(item)
-				continue
-			}
-
-			p.processTask(item)
+			p.handleTask(item)
 		}
 	}
+}
+
+func (p *WorkerPool) handleTask(item *task) {
+	started := time.Now()
+
+	defer func() {
+		if value := recover(); value != nil {
+			// finish удаляет только эту задачу и не затрагивает более новую
+			p.scanner.queue.finish(item)
+
+			err := fmt.Errorf("position worker panic: %v", value)
+
+			p.logger.ErrorContext(
+				p.ctx,
+				"position worker panic",
+				"trip_id", item.trip.TripID,
+				"trace_id", item.span.TraceID().String(),
+				"span_id", item.span.SpanID().String(),
+				"error", err,
+				"stack", string(debug.Stack()),
+			)
+
+			if p.scanner.metrics != nil {
+				p.scanner.metrics.PositionRequest(
+					p.ctx,
+					"error",
+					time.Since(started),
+				)
+			}
+		}
+	}()
+
+	if !p.scanner.queue.claim(item) {
+		return
+	}
+
+	if p.scanner.cooldown != nil && !p.scanner.cooldown.ready(item.trip.TripID) {
+		p.scanner.queue.finish(item)
+		return
+	}
+
+	p.processTask(item)
 }
 
 func (p *WorkerPool) processTask(item *task) {
