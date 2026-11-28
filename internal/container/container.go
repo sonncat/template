@@ -134,7 +134,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 	)
 
 	positionHandler := positiontransport.New(
-		saveposition.New(tripsRepo, txManager),
+		saveposition.New(tripsRepo, txManager, time.Now),
 		listpositions.New(tripsRepo),
 		cfg.DB.QueryTimeout,
 	)

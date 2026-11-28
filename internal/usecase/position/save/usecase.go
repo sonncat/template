@@ -14,12 +14,18 @@ import (
 type UseCase struct {
 	positions positionRepository
 	tx        txManager
+	now       func() time.Time
 }
 
-func New(positions positionRepository, tx txManager) *UseCase {
+func New(
+	positions positionRepository,
+	tx txManager,
+	now func() time.Time,
+) *UseCase {
 	return &UseCase{
 		positions: positions,
 		tx:        tx,
+		now:       now,
 	}
 }
 
@@ -49,7 +55,7 @@ func (u *UseCase) Execute(
 		}
 	}
 
-	if position.RecordedAt.After(time.Now().UTC().Add(time.Minute)) {
+	if position.RecordedAt.After(u.now().UTC().Add(time.Minute)) {
 		return nil, &domain.ValidationError{
 			Field:   "recorded_at",
 			Message: "must not be more than one minute in the future",
