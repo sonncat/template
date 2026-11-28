@@ -2,12 +2,15 @@ package positions
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -93,69 +96,111 @@ func (p *WorkerPool) runWorker() {
 				continue
 			}
 
-			p.active.Add(1)
-
-			ctx, cancel := context.WithTimeout(p.ctx, p.timeout)
-
-			options := []trace.SpanStartOption{trace.WithNewRoot()}
-			if item.span.IsValid() {
-				options = append(options, trace.WithLinks(trace.Link{
-					SpanContext: item.span,
-				}))
-			}
-
-			ctx, workerSpan := p.scanner.tracer.Start(
-				ctx,
-				"positions.process",
-				options...,
-			)
-
-			pushCtx, pushSpan := p.scanner.tracer.Start(
-				ctx,
-				"push.request_position",
-				trace.WithSpanKind(trace.SpanKindClient),
-			)
-
-			started := time.Now()
-			err := p.push.RequestPosition(
-				pushCtx,
-				item.trip.TripID,
-				item.trip.DriverID,
-			)
-			elapsed := time.Since(started)
-
-			if err != nil {
-				pushSpan.RecordError(err)
-			}
-
-			pushSpan.End()
-
-			if p.scanner.metrics != nil {
-				result := "success"
-				if err != nil {
-					result = "error"
-				}
-
-				p.scanner.metrics.PositionRequest(ctx, result, elapsed)
-			}
-
-			workerSpan.End()
-			cancel()
-			p.scanner.queue.finish(item)
-			p.active.Add(-1)
-
-			if err != nil {
-				p.logger.WarnContext(
-					ctx,
-					"request position",
-					"trip_id", item.trip.TripID,
-					"trace_id", workerSpan.SpanContext().TraceID().String(),
-					"span_id", workerSpan.SpanContext().SpanID().String(),
-					"error", err,
-				)
-			}
+			p.processTask(item)
 		}
 	}
+}
+
+func (p *WorkerPool) processTask(item *task) {
+	p.active.Add(1)
+	defer p.active.Add(-1)
+	defer p.scanner.queue.finish(item)
+
+	ctx, cancel := context.WithTimeout(p.ctx, p.timeout)
+	defer cancel()
+
+	started := time.Now()
+
+	var taskErr error
+	var workerSpan trace.Span
+	var pushSpan trace.Span
+	panicked := false
+
+	defer func() {
+		if value := recover(); value != nil {
+			panicked = true
+			taskErr = fmt.Errorf("position worker panic: %v", value)
+
+			spanContext := trace.SpanContextFromContext(ctx)
+
+			p.logger.ErrorContext(
+				ctx,
+				"position worker panic",
+				"trip_id", item.trip.TripID,
+				"trace_id", spanContext.TraceID().String(),
+				"span_id", spanContext.SpanID().String(),
+				"error", taskErr,
+				"stack", string(debug.Stack()),
+			)
+		}
+
+		if taskErr != nil {
+			if pushSpan != nil {
+				pushSpan.RecordError(taskErr)
+				pushSpan.SetStatus(codes.Error, "position request failed")
+			}
+
+			if workerSpan != nil {
+				workerSpan.RecordError(taskErr)
+				workerSpan.SetStatus(codes.Error, "position request failed")
+			}
+		}
+
+		if p.scanner.metrics != nil {
+			result := "success"
+			if taskErr != nil {
+				result = "error"
+			}
+
+			p.scanner.metrics.PositionRequest(ctx, result, time.Since(started))
+		}
+
+		if pushSpan != nil {
+			pushSpan.End()
+		}
+		if workerSpan != nil {
+			workerSpan.End()
+		}
+
+		if taskErr != nil && !panicked {
+			spanContext := trace.SpanContextFromContext(ctx)
+
+			p.logger.WarnContext(
+				ctx,
+				"request position",
+				"trip_id", item.trip.TripID,
+				"trace_id", spanContext.TraceID().String(),
+				"span_id", spanContext.SpanID().String(),
+				"error", taskErr,
+			)
+		}
+	}()
+
+	options := []trace.SpanStartOption{trace.WithNewRoot()}
+	if item.span.IsValid() {
+		options = append(options, trace.WithLinks(trace.Link{
+			SpanContext: item.span,
+		}))
+	}
+
+	ctx, workerSpan = p.scanner.tracer.Start(
+		ctx,
+		"positions.process",
+		options...,
+	)
+
+	var pushCtx context.Context
+	pushCtx, pushSpan = p.scanner.tracer.Start(
+		ctx,
+		"push.request_position",
+		trace.WithSpanKind(trace.SpanKindClient),
+	)
+
+	taskErr = p.push.RequestPosition(
+		pushCtx,
+		item.trip.TripID,
+		item.trip.DriverID,
+	)
 }
 
 // Cancel отменяет обработку задач при принудительной остановке
