@@ -150,7 +150,9 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		return nil, fmt.Errorf("initialize position metrics: %w", err)
 	}
 
+	scanner.ConfigureRequestCooldown(cfg.PositionCheckInterval, time.Now)
 	scanner.SetQueryTimeout(cfg.DB.QueryTimeout)
+
 	scanner.SetObservability(
 		positionMetrics,
 		telemetryProviders.Tracer.Tracer("trip-service/positions"),

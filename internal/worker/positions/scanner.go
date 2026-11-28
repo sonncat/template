@@ -20,7 +20,6 @@ type staleTripsReader interface {
 	ListStaleTrips(ctx context.Context, staleAfter time.Duration) ([]model.StaleTrip, error)
 }
 
-// Scanner находит устаревшие поездки и ставит их в очередь
 type positionMetrics interface {
 	PositionSaved(ctx context.Context)
 	StaleCheck(ctx context.Context, result string)
@@ -28,16 +27,19 @@ type positionMetrics interface {
 	PositionRequestDropped(ctx context.Context)
 }
 
+// Scanner находит устаревшие поездки и ставит их в очередь
 type Scanner struct {
 	scanMu              sync.Mutex
 	cancelledDuringScan map[uuid.UUID]struct{}
-	metrics             positionMetrics
-	tracer              trace.Tracer
-	reader              staleTripsReader
-	queue               *queue
-	staleAfter          time.Duration
-	queryTimeout        time.Duration
-	logger              *slog.Logger
+
+	metrics      positionMetrics
+	tracer       trace.Tracer
+	reader       staleTripsReader
+	queue        *queue
+	cooldown     *requestCooldown
+	staleAfter   time.Duration
+	queryTimeout time.Duration
+	logger       *slog.Logger
 }
 
 // NewScanner создаёт сканер и его ограниченную очередь
@@ -67,14 +69,23 @@ func (s *Scanner) SetQueryTimeout(timeout time.Duration) {
 	s.queryTimeout = timeout
 }
 
+// ConfigureRequestCooldown задаёт паузу между запросами одной поездки
+func (s *Scanner) ConfigureRequestCooldown(interval time.Duration, now func() time.Time) {
+	s.cooldown = newRequestCooldown(interval, now)
+}
+
 // QueueSize возвращает количество задач в канале
 func (s *Scanner) QueueSize() int64 {
 	return int64(len(s.queue.channel))
 }
 
-// Scan выполняет одну проверку. Следующую проверку вызывающий код
-// начинает только после завершения предыдущей
+// Scan выполняет одну проверку
+// Следующая проверка начинается после завершения предыдущей
 func (s *Scanner) Scan(ctx context.Context) {
+	if s.cooldown != nil {
+		s.cooldown.prune()
+	}
+
 	s.scanMu.Lock()
 	s.cancelledDuringScan = make(map[uuid.UUID]struct{})
 	s.scanMu.Unlock()
@@ -118,6 +129,11 @@ func (s *Scanner) Scan(ctx context.Context) {
 			continue
 		}
 
+		if s.cooldown != nil && !s.cooldown.ready(trip.TripID) {
+			s.scanMu.Unlock()
+			continue
+		}
+
 		result := s.queue.enqueueWithSpan(trip, span.SpanContext())
 		s.scanMu.Unlock()
 
@@ -148,6 +164,7 @@ func (s *Scanner) Run(ctx context.Context, ticks <-chan time.Time) {
 		select {
 		case <-ctx.Done():
 			return
+
 		case _, ok := <-ticks:
 			if !ok {
 				return

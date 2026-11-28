@@ -95,6 +95,10 @@ func (p *WorkerPool) runWorker() {
 			if !p.scanner.queue.claim(item) {
 				continue
 			}
+			if p.scanner.cooldown != nil && !p.scanner.cooldown.ready(item.trip.TripID) {
+				p.scanner.queue.finish(item)
+				continue
+			}
 
 			p.processTask(item)
 		}
@@ -195,6 +199,10 @@ func (p *WorkerPool) processTask(item *task) {
 		"push.request_position",
 		trace.WithSpanKind(trace.SpanKindClient),
 	)
+
+	if p.scanner.cooldown != nil {
+		defer p.scanner.cooldown.mark(item.trip.TripID)
+	}
 
 	taskErr = p.push.RequestPosition(
 		pushCtx,
