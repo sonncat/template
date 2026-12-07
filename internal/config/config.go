@@ -21,7 +21,7 @@ type Config struct {
 	PositionStaleAfter    time.Duration
 	PositionWorkers       int32
 	PositionQueueSize     int32
-	PushHTTPURL           string
+	PushGRPCAddr          string
 	PushRequestTimeout    time.Duration
 
 	DB Database
@@ -144,7 +144,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("POSITION_QUEUE_SIZE must be at least 1")
 	}
 
-	cfg.PushHTTPURL, err = requiredString("PUSH_HTTP_URL")
+	cfg.PushGRPCAddr, err = requiredString("PUSH_GRPC_ADDR")
 	if err != nil {
 		return nil, err
 	}

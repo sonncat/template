@@ -29,7 +29,7 @@ func setValidEnvironment(t *testing.T) {
 		"POSITION_STALE_AFTER":       "60s",
 		"POSITION_WORKERS":           "4",
 		"POSITION_QUEUE_SIZE":        "100",
-		"PUSH_HTTP_URL":              "http://localhost:23809",
+		"PUSH_GRPC_ADDR":             "localhost:24905",
 		"PUSH_REQUEST_TIMEOUT":       "1s",
 	}
 
@@ -139,5 +139,28 @@ func TestLoadRejectsMissingGRPCAddress(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "GRPC_ADDR") {
 		t.Fatalf("Load() error = %v, want missing GRPC_ADDR", err)
+	}
+}
+
+func TestLoadPushGRPCAddress(t *testing.T) {
+	setValidEnvironment(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.PushGRPCAddr != "localhost:24905" {
+		t.Errorf("push gRPC address = %q, want localhost:24905", cfg.PushGRPCAddr)
+	}
+}
+
+func TestLoadRejectsMissingPushGRPCAddress(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("PUSH_GRPC_ADDR", "")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "PUSH_GRPC_ADDR") {
+		t.Fatalf("Load() error = %v, want missing PUSH_GRPC_ADDR", err)
 	}
 }

@@ -137,7 +137,17 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		logger,
 	)
 
-	pushClient := push.New(cfg.PushHTTPURL, cfg.PushRequestTimeout)
+	pushClient, err := push.NewGRPC(
+		cfg.PushGRPCAddr,
+		cfg.PushRequestTimeout,
+		telemetryProviders.Tracer.Tracer("trip-service/push"),
+		telemetryProviders.Meter.Meter("trip-service/push"),
+	)
+	if err != nil {
+		_ = telemetryProviders.Shutdown(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("initialize push gRPC client: %w", err)
+	}
 	workers := positions.NewWorkerPool(
 		ctx,
 		scanner,
@@ -228,6 +238,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 	if err != nil {
 		_ = telemetryProviders.Shutdown(ctx)
 		pool.Close()
+		pushClient.Close()
 		return nil, fmt.Errorf("initialize HTTP metrics: %w", err)
 	}
 
