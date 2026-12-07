@@ -10,10 +10,22 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
 
 	"github.com/sonncat/template/api"
 	"github.com/sonncat/template/internal/config"
 	"github.com/sonncat/template/internal/gateway/push"
+	tripv1 "github.com/sonncat/template/internal/generated/trip/v1"
+	grpcmiddleware "github.com/sonncat/template/internal/grpc/middleware"
+	grpctrip "github.com/sonncat/template/internal/grpc/trip"
+	grpcaddposition "github.com/sonncat/template/internal/grpc/trip/addposition"
+	grpccreate "github.com/sonncat/template/internal/grpc/trip/create"
+	grpcfinish "github.com/sonncat/template/internal/grpc/trip/finish"
+	grpcget "github.com/sonncat/template/internal/grpc/trip/get"
+	grpclistpositions "github.com/sonncat/template/internal/grpc/trip/listpositions"
 	"github.com/sonncat/template/internal/http/middleware"
 	positiontransport "github.com/sonncat/template/internal/http/position"
 	"github.com/sonncat/template/internal/infra/postgres"
@@ -50,9 +62,10 @@ type pushCloser interface {
 
 // Container хранит собранный HTTP-обработчик и ресурсы приложения
 type Container struct {
-	Handler   http.Handler
-	pool      databasePool
-	telemetry telemetryProviders
+	Handler    http.Handler
+	GRPCServer *grpc.Server
+	pool       databasePool
+	telemetry  telemetryProviders
 
 	scannerCancel context.CancelFunc
 	scannerDone   chan struct{}
@@ -133,9 +146,12 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		logger,
 	)
 
+	savePosition := saveposition.New(tripsRepo, txManager, time.Now)
+	listPositions := listpositions.New(tripsRepo)
+
 	positionHandler := positiontransport.New(
-		saveposition.New(tripsRepo, txManager, time.Now),
-		listpositions.New(tripsRepo),
+		savePosition,
+		listPositions,
 		cfg.DB.QueryTimeout,
 	)
 	positionMetrics, err := telemetry.NewPositionMetrics(
@@ -161,6 +177,47 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 	positionHandler.SetTaskCanceller(scanner)
 	positionHandler.SetMetrics(positionMetrics)
 	handler.SetPositionHandler(positionHandler)
+	grpcHandler := grpctrip.NewServer(
+		grpccreate.New(createTrip),
+		grpcget.New(getTrip),
+		grpcfinish.New(finishTrip),
+		grpcaddposition.New(
+			savePosition,
+			scanner,
+			positionMetrics,
+			cfg.DB.QueryTimeout,
+		),
+		grpclistpositions.New(listPositions, cfg.DB.QueryTimeout),
+	)
+
+	grpcInterceptor, err := grpcmiddleware.NewUnary(
+		logger,
+		telemetryProviders.Tracer.Tracer("trip-service/grpc"),
+		telemetryProviders.Meter.Meter("trip-service/grpc"),
+		cfg.DB.QueryTimeout,
+	)
+	if err != nil {
+		_ = telemetryProviders.Shutdown(ctx)
+		pool.Close()
+		pushClient.Close()
+		return nil, fmt.Errorf("initialize gRPC interceptor: %w", err)
+	}
+
+	grpcServer := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(grpcInterceptor),
+	)
+
+	tripv1.RegisterTripServiceServer(grpcServer, grpcHandler)
+
+	healthServer := health.NewServer()
+	healthv1.RegisterHealthServer(grpcServer, healthServer)
+	healthServer.SetServingStatus("", healthv1.HealthCheckResponse_SERVING)
+	healthServer.SetServingStatus(
+		tripv1.TripService_ServiceDesc.ServiceName,
+		healthv1.HealthCheckResponse_SERVING,
+	)
+
+	reflection.Register(grpcServer)
 
 	router := chi.NewRouter()
 
@@ -213,6 +270,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 
 	return &Container{
 		Handler:       middleware.Recover(logger)(tracedHandler),
+		GRPCServer:    grpcServer,
 		pool:          pool,
 		telemetry:     telemetryProviders,
 		scannerCancel: scannerCancel,

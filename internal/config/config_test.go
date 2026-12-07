@@ -12,6 +12,7 @@ func setValidEnvironment(t *testing.T) {
 
 	values := map[string]string{
 		"HTTP_ADDR":                  ":8080",
+		"GRPC_ADDR":                  ":9091",
 		"LOG_LEVEL":                  "info",
 		"SHUTDOWN_TIMEOUT":           "10s",
 		"HTTP_READ_TIMEOUT":          "5s",
@@ -115,5 +116,28 @@ func TestLoadPositionDefaults(t *testing.T) {
 	}
 	if cfg.PushRequestTimeout != time.Second {
 		t.Errorf("push timeout = %v, want 1s", cfg.PushRequestTimeout)
+	}
+}
+
+func TestLoadGRPCAddress(t *testing.T) {
+	setValidEnvironment(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if cfg.GRPCAddr != ":9091" {
+		t.Errorf("GRPC address = %q, want :9091", cfg.GRPCAddr)
+	}
+}
+
+func TestLoadRejectsMissingGRPCAddress(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("GRPC_ADDR", "")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "GRPC_ADDR") {
+		t.Fatalf("Load() error = %v, want missing GRPC_ADDR", err)
 	}
 }

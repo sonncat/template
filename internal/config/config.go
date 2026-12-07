@@ -9,6 +9,7 @@ import (
 
 type Config struct {
 	HTTPAddr          string
+	GRPCAddr          string
 	HTTPReadTimeout   time.Duration
 	HTTPHeaderTimeout time.Duration
 	HTTPWriteTimeout  time.Duration
@@ -41,6 +42,11 @@ func Load() (*Config, error) {
 	var err error
 
 	cfg.HTTPAddr, err = requiredString("HTTP_ADDR")
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.GRPCAddr, err = requiredString("GRPC_ADDR")
 	if err != nil {
 		return nil, err
 	}
