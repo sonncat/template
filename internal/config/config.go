@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,9 @@ type Config struct {
 	PositionQueueSize     int32
 	PushGRPCAddr          string
 	PushRequestTimeout    time.Duration
+	BrokerBrokers         []string
+	TripEventsTopic       string
+	BrokerPublishTimeout  time.Duration
 
 	DB Database
 }
@@ -40,6 +44,20 @@ func Load() (*Config, error) {
 	cfg := &Config{}
 
 	var err error
+	cfg.BrokerBrokers, err = requiredBrokers()
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.TripEventsTopic, err = requiredString("TRIP_EVENTS_TOPIC")
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.BrokerPublishTimeout, err = requiredDuration("BROKER_PUBLISH_TIMEOUT")
+	if err != nil {
+		return nil, err
+	}
 
 	cfg.HTTPAddr, err = requiredString("HTTP_ADDR")
 	if err != nil {
@@ -211,4 +229,24 @@ func requiredInt32(key string) (int32, error) {
 	}
 
 	return int32(number), nil
+}
+
+func requiredBrokers() ([]string, error) {
+	value, err := requiredString("BROKER_BROKERS")
+	if err != nil {
+		return nil, err
+	}
+
+	var brokers []string
+
+	for _, broker := range strings.Split(value, ",") {
+		broker = strings.TrimSpace(broker)
+		if broker == "" {
+			return nil, fmt.Errorf("BROKER_BROKERS contains an empty address")
+		}
+
+		brokers = append(brokers, broker)
+	}
+
+	return brokers, nil
 }

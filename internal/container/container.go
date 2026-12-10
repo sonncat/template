@@ -28,10 +28,12 @@ import (
 	grpclistpositions "github.com/sonncat/template/internal/grpc/trip/listpositions"
 	"github.com/sonncat/template/internal/http/middleware"
 	positiontransport "github.com/sonncat/template/internal/http/position"
+	"github.com/sonncat/template/internal/infra/kafka"
 	"github.com/sonncat/template/internal/infra/postgres"
 	"github.com/sonncat/template/internal/infra/postgres/transaction"
 	"github.com/sonncat/template/internal/infra/telemetry"
 	"github.com/sonncat/template/internal/repository/trip"
+	"github.com/sonncat/template/internal/service/tripfinish"
 	httptransport "github.com/sonncat/template/internal/transport/http"
 	listpositions "github.com/sonncat/template/internal/usecase/position/list"
 	saveposition "github.com/sonncat/template/internal/usecase/position/save"
@@ -71,6 +73,7 @@ type Container struct {
 	scannerDone   chan struct{}
 	workers       positionWorkers
 	pushClient    pushCloser
+	eventProducer pushCloser
 }
 
 // New создаёт зависимости приложения и связывает их между собой
@@ -118,9 +121,40 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		return nil, fmt.Errorf("initialize trip metrics: %w", err)
 	}
 
+	eventProducer, err := kafka.NewProducer(
+		cfg.BrokerBrokers,
+		cfg.TripEventsTopic,
+		cfg.BrokerPublishTimeout,
+	)
+	if err != nil {
+		_ = telemetryProviders.Shutdown(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("initialize Kafka producer: %w", err)
+	}
+
+	producerOwned := false
+	defer func() {
+		if !producerOwned {
+			eventProducer.Close()
+		}
+	}()
+
 	createTrip := tripEvents.ObserveCreate(createtrip.New(tripsRepo, txManager))
 	getTrip := gettrip.New(tripsRepo)
-	finishTrip := tripEvents.ObserveFinish(finishtrip.New(tripsRepo, txManager))
+
+	observedFinish := tripEvents.ObserveFinish(finishtrip.New(tripsRepo, txManager))
+	finishTrip, err := tripfinish.New(
+		observedFinish,
+		eventProducer,
+		telemetryProviders.Meter.Meter("trip-service/events"),
+		logger,
+		cfg.TripEventsTopic,
+	)
+	if err != nil {
+		_ = telemetryProviders.Shutdown(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("initialize trip completion publisher: %w", err)
+	}
 
 	handler := httptransport.NewHandler(
 		pool,
@@ -279,6 +313,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		scanner.Run(scannerCtx, ticker.C)
 	}()
 
+	producerOwned = true
+
 	return &Container{
 		Handler:       middleware.Recover(logger)(tracedHandler),
 		GRPCServer:    grpcServer,
@@ -288,6 +324,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		scannerDone:   scannerDone,
 		workers:       workers,
 		pushClient:    pushClient,
+		eventProducer: eventProducer,
 	}, nil
 }
 
@@ -310,6 +347,9 @@ func (c *Container) Close(ctx context.Context) error {
 	}
 
 	c.pushClient.Close()
+	if c.eventProducer != nil {
+		c.eventProducer.Close()
+	}
 
 	if err := c.telemetry.Shutdown(ctx); err != nil {
 		result = errors.Join(result, fmt.Errorf("shutdown telemetry: %w", err))

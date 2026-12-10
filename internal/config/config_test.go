@@ -31,6 +31,9 @@ func setValidEnvironment(t *testing.T) {
 		"POSITION_QUEUE_SIZE":        "100",
 		"PUSH_GRPC_ADDR":             "localhost:24905",
 		"PUSH_REQUEST_TIMEOUT":       "1s",
+		"BROKER_BROKERS":             "localhost:24092",
+		"TRIP_EVENTS_TOPIC":          "trip.events.v1",
+		"BROKER_PUBLISH_TIMEOUT":     "3s",
 	}
 
 	for key, value := range values {
@@ -162,5 +165,34 @@ func TestLoadRejectsMissingPushGRPCAddress(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "PUSH_GRPC_ADDR") {
 		t.Fatalf("Load() error = %v, want missing PUSH_GRPC_ADDR", err)
+	}
+}
+
+func TestLoadKafkaSettings(t *testing.T) {
+	setValidEnvironment(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+
+	if len(cfg.BrokerBrokers) != 1 || cfg.BrokerBrokers[0] != "localhost:24092" {
+		t.Errorf("brokers = %v, want localhost:24092", cfg.BrokerBrokers)
+	}
+	if cfg.TripEventsTopic != "trip.events.v1" {
+		t.Errorf("topic = %q, want trip.events.v1", cfg.TripEventsTopic)
+	}
+	if cfg.BrokerPublishTimeout != 3*time.Second {
+		t.Errorf("publish timeout = %v, want 3s", cfg.BrokerPublishTimeout)
+	}
+}
+
+func TestLoadRejectsEmptyKafkaBroker(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("BROKER_BROKERS", "localhost:24092, ")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "BROKER_BROKERS") {
+		t.Fatalf("Load() error = %v, want invalid BROKER_BROKERS", err)
 	}
 }
