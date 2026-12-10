@@ -17,6 +17,7 @@ import (
 
 	"github.com/sonncat/template/api"
 	"github.com/sonncat/template/internal/config"
+	"github.com/sonncat/template/internal/consumer/tripcommands"
 	"github.com/sonncat/template/internal/gateway/push"
 	tripv1 "github.com/sonncat/template/internal/generated/trip/v1"
 	grpcmiddleware "github.com/sonncat/template/internal/grpc/middleware"
@@ -33,6 +34,7 @@ import (
 	"github.com/sonncat/template/internal/infra/postgres/transaction"
 	"github.com/sonncat/template/internal/infra/telemetry"
 	"github.com/sonncat/template/internal/repository/trip"
+	"github.com/sonncat/template/internal/service/tripcommand"
 	"github.com/sonncat/template/internal/service/tripfinish"
 	httptransport "github.com/sonncat/template/internal/transport/http"
 	listpositions "github.com/sonncat/template/internal/usecase/position/list"
@@ -74,6 +76,8 @@ type Container struct {
 	workers       positionWorkers
 	pushClient    pushCloser
 	eventProducer pushCloser
+	consumer      *tripcommands.Consumer
+	lagMonitor    pushCloser
 }
 
 // New создаёт зависимости приложения и связывает их между собой
@@ -297,6 +301,38 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		otelhttp.WithMeterProvider(telemetryProviders.Meter),
 	)
 
+	lagMonitor, err := tripcommands.NewLagMonitor(
+		cfg.BrokerBrokers, cfg.ConsumerGroup, cfg.TripCommandsTopic, cfg.BrokerPublishTimeout,
+		telemetryProviders.Meter.Meter("trip-service/commands"), logger,
+	)
+	if err != nil {
+		grpcServer.Stop()
+		pushClient.Close()
+		_ = telemetryProviders.Shutdown(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("initialize consumer lag monitor: %w", err)
+	}
+	lagOwned := false
+	defer func() {
+		if !lagOwned {
+			lagMonitor.Close()
+		}
+	}()
+
+	commandService := tripcommand.New(txManager, repository.NewCommandsRepository(pool), createtrip.New(tripsRepo, txManager))
+	consumer, err := tripcommands.NewConsumer(
+		cfg.BrokerBrokers, cfg.TripCommandsTopic, cfg.ConsumerGroup, cfg.TripCommandsDLQTopic,
+		int(cfg.ConsumerWorkers), int(cfg.ConsumerBatchSize), cfg.DB.QueryTimeout, cfg.BrokerPublishTimeout, cfg.ConsumerReconnectInterval,
+		commandService, telemetryProviders.Meter.Meter("trip-service/commands"), logger,
+	)
+	if err != nil {
+		grpcServer.Stop()
+		pushClient.Close()
+		_ = telemetryProviders.Shutdown(ctx)
+		pool.Close()
+		return nil, fmt.Errorf("initialize commands consumer: %w", err)
+	}
+
 	scannerCtx, scannerCancel := context.WithCancel(ctx)
 	scannerDone := make(chan struct{})
 
@@ -314,6 +350,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		scanner.Run(scannerCtx, ticker.C)
 	}()
 
+	consumer.Start(ctx)
+	lagOwned = true
 	producerOwned = true
 
 	return &Container{
@@ -326,12 +364,20 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		workers:       workers,
 		pushClient:    pushClient,
 		eventProducer: eventProducer,
+		consumer:      consumer,
+		lagMonitor:    lagMonitor,
 	}, nil
 }
 
 // Close останавливает телеметрию и закрывает пул в пределах срока контекста
 func (c *Container) Close(ctx context.Context) error {
 	var result error
+
+	if c.consumer != nil {
+		if err := c.consumer.Stop(ctx); err != nil {
+			result = errors.Join(result, fmt.Errorf("stop commands consumer: %w", err))
+		}
+	}
 
 	c.scannerCancel()
 
@@ -354,6 +400,9 @@ func (c *Container) Close(ctx context.Context) error {
 
 	if err := c.telemetry.Shutdown(ctx); err != nil {
 		result = errors.Join(result, fmt.Errorf("shutdown telemetry: %w", err))
+	}
+	if c.lagMonitor != nil {
+		c.lagMonitor.Close()
 	}
 
 	poolClosed := make(chan struct{})

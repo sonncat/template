@@ -19,15 +19,21 @@ type Config struct {
 	LogLevel           string
 	ShutdownTimeout    time.Duration
 
-	PositionCheckInterval time.Duration
-	PositionStaleAfter    time.Duration
-	PositionWorkers       int32
-	PositionQueueSize     int32
-	PushGRPCAddr          string
-	PushRequestTimeout    time.Duration
-	BrokerBrokers         []string
-	TripEventsTopic       string
-	BrokerPublishTimeout  time.Duration
+	PositionCheckInterval     time.Duration
+	PositionStaleAfter        time.Duration
+	PositionWorkers           int32
+	PositionQueueSize         int32
+	PushGRPCAddr              string
+	PushRequestTimeout        time.Duration
+	BrokerBrokers             []string
+	TripEventsTopic           string
+	BrokerPublishTimeout      time.Duration
+	TripCommandsTopic         string
+	TripCommandsDLQTopic      string
+	ConsumerGroup             string
+	ConsumerWorkers           int32
+	ConsumerBatchSize         int32
+	ConsumerReconnectInterval time.Duration
 
 	DB Database
 }
@@ -45,18 +51,7 @@ func Load() (*Config, error) {
 	cfg := &Config{}
 
 	var err error
-	cfg.BrokerBrokers, err = requiredBrokers()
-	if err != nil {
-		return nil, err
-	}
-
-	cfg.TripEventsTopic, err = requiredString("TRIP_EVENTS_TOPIC")
-	if err != nil {
-		return nil, err
-	}
-
-	cfg.BrokerPublishTimeout, err = requiredDuration("BROKER_PUBLISH_TIMEOUT")
-	if err != nil {
+	if err := loadKafkaConfig(cfg); err != nil {
 		return nil, err
 	}
 
@@ -177,6 +172,10 @@ func Load() (*Config, error) {
 		return nil, err
 	}
 
+	if err := loadConsumerConfig(cfg); err != nil {
+		return nil, err
+	}
+
 	return cfg, nil
 }
 
@@ -254,4 +253,56 @@ func requiredBrokers() ([]string, error) {
 	}
 
 	return brokers, nil
+}
+
+func loadConsumerConfig(cfg *Config) error {
+	var err error
+	cfg.TripCommandsTopic, err = requiredString("TRIP_COMMANDS_TOPIC")
+	if err != nil {
+		return err
+	}
+	cfg.TripCommandsDLQTopic, err = requiredString("TRIP_COMMANDS_DLQ_TOPIC")
+	if err != nil {
+		return err
+	}
+	cfg.ConsumerReconnectInterval, err = requiredDuration("CONSUMER_RECONNECT_INTERVAL")
+	if err != nil {
+		return err
+	}
+	cfg.ConsumerGroup, err = requiredString("CONSUMER_GROUP")
+	if err != nil {
+		return err
+	}
+	cfg.ConsumerWorkers, err = requiredInt32("CONSUMER_WORKERS")
+	if err != nil {
+		return err
+	}
+	if cfg.ConsumerWorkers < 1 {
+		return fmt.Errorf("CONSUMER_WORKERS must be positive")
+	}
+	cfg.ConsumerBatchSize, err = requiredInt32("CONSUMER_BATCH_SIZE")
+	if err != nil {
+		return err
+	}
+	if cfg.ConsumerBatchSize < 1 {
+		return fmt.Errorf("CONSUMER_BATCH_SIZE must be positive")
+	}
+	return nil
+}
+
+func loadKafkaConfig(cfg *Config) error {
+	var err error
+	cfg.BrokerBrokers, err = requiredBrokers()
+	if err != nil {
+		return err
+	}
+	cfg.TripEventsTopic, err = requiredString("TRIP_EVENTS_TOPIC")
+	if err != nil {
+		return err
+	}
+	cfg.BrokerPublishTimeout, err = requiredDuration("BROKER_PUBLISH_TIMEOUT")
+	if err != nil {
+		return err
+	}
+	return nil
 }

@@ -1,4 +1,4 @@
-.PHONY: generate migrate migrate-down migrate-status run build test test-integration lint
+.PHONY: generate migrate migrate-down migrate-status run build test test-integration test-kafka-integration lint
 
 generate:
 	mkdir -p bin internal/generated
@@ -18,7 +18,7 @@ generate:
 		contracts/proto/trip/v1/trip_service.proto \
 		contracts/proto/push/v1/push.proto
 	GOSUMDB=sum.golang.org go tool oapi-codegen -generate types,chi-server -package api -include-operation-ids createTrip,getTrip,finishTrip,createTripPosition,listTripPositions,health,ready  -o api/api.gen.go contracts/openapi/trip-service.openapi.yaml
-	GOSUMDB=sum.golang.org go generate ./internal/usecase/... ./internal/http/trip/... ./internal/http/position/... ./internal/grpc/trip/... ./internal/gateway/push/... ./internal/worker/positions/... ./internal/container/... ./internal/transport/http ./internal/infra/telemetry ./internal/infra/kafka/... ./internal/service/...
+	GOSUMDB=sum.golang.org go generate ./internal/usecase/... ./internal/http/trip/... ./internal/http/position/... ./internal/grpc/trip/... ./internal/gateway/push/... ./internal/worker/positions/... ./internal/container/... ./internal/transport/http ./internal/infra/telemetry ./internal/infra/kafka/... ./internal/service/... ./internal/consumer/...
 
 migrate:
 	set -a; . ./.env; set +a; GOSUMDB=sum.golang.org go tool goose -dir migrations postgres "$${DATABASE_URL}" up
@@ -41,6 +41,9 @@ test:
 
 test-integration:
 	set -a; . ./.env; set +a; GOSUMDB=sum.golang.org go test -race -count=2 -tags=integration ./internal/repository/...
+
+test-kafka-integration:
+	set -a; . ./.env.example; . ./.env; set +a; GOSUMDB=sum.golang.org go test -race -count=2 -tags=integration -run TestKafkaCommandCreatesTripIntegration ./internal/consumer/tripcommands
 
 lint:
 	GOSUMDB=sum.golang.org ./bin/golangci-lint run ./...
