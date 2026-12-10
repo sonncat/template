@@ -2,6 +2,7 @@ package create
 
 import (
 	"context"
+	"time"
 
 	tripv1 "github.com/sonncat/template/internal/generated/trip/v1"
 	"github.com/sonncat/template/internal/grpc/trip/convert"
@@ -18,11 +19,12 @@ type tripUseCase interface {
 // Handler обрабатывает gRPC-запрос создания поездки
 type Handler struct {
 	usecase tripUseCase
+	timeout time.Duration
 }
 
 // New создаёт обработчик создания поездки
-func New(usecase tripUseCase) *Handler {
-	return &Handler{usecase: usecase}
+func New(usecase tripUseCase, timeout time.Duration) *Handler {
+	return &Handler{usecase: usecase, timeout: timeout}
 }
 
 // Handle преобразует запрос, вызывает use case и возвращает ответ
@@ -34,6 +36,9 @@ func (h *Handler) Handle(
 	if err != nil {
 		return nil, rpcerror.FromDomain(err)
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
 
 	created, err := h.usecase.Execute(ctx, newTrip)
 	if err != nil {

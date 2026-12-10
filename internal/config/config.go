@@ -9,14 +9,15 @@ import (
 )
 
 type Config struct {
-	HTTPAddr          string
-	GRPCAddr          string
-	HTTPReadTimeout   time.Duration
-	HTTPHeaderTimeout time.Duration
-	HTTPWriteTimeout  time.Duration
-	HTTPIdleTimeout   time.Duration
-	LogLevel          string
-	ShutdownTimeout   time.Duration
+	HTTPAddr           string
+	GRPCAddr           string
+	GRPCRequestTimeout time.Duration
+	HTTPReadTimeout    time.Duration
+	HTTPHeaderTimeout  time.Duration
+	HTTPWriteTimeout   time.Duration
+	HTTPIdleTimeout    time.Duration
+	LogLevel           string
+	ShutdownTimeout    time.Duration
 
 	PositionCheckInterval time.Duration
 	PositionStaleAfter    time.Duration
@@ -65,6 +66,10 @@ func Load() (*Config, error) {
 	}
 
 	cfg.GRPCAddr, err = requiredString("GRPC_ADDR")
+	if err != nil {
+		return nil, err
+	}
+	cfg.GRPCRequestTimeout, err = requiredDuration("GRPC_REQUEST_TIMEOUT")
 	if err != nil {
 		return nil, err
 	}

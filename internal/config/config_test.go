@@ -13,6 +13,7 @@ func setValidEnvironment(t *testing.T) {
 	values := map[string]string{
 		"HTTP_ADDR":                  ":8080",
 		"GRPC_ADDR":                  ":9091",
+		"GRPC_REQUEST_TIMEOUT":       "9s",
 		"LOG_LEVEL":                  "info",
 		"SHUTDOWN_TIMEOUT":           "10s",
 		"HTTP_READ_TIMEOUT":          "5s",
@@ -194,5 +195,15 @@ func TestLoadRejectsEmptyKafkaBroker(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "BROKER_BROKERS") {
 		t.Fatalf("Load() error = %v, want invalid BROKER_BROKERS", err)
+	}
+}
+
+func TestLoadRejectsMissingGRPCRequestTimeout(t *testing.T) {
+	setValidEnvironment(t)
+	t.Setenv("GRPC_REQUEST_TIMEOUT", "")
+
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "GRPC_REQUEST_TIMEOUT") {
+		t.Fatalf("Load() error = %v, want missing GRPC_REQUEST_TIMEOUT", err)
 	}
 }

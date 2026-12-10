@@ -149,6 +149,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		telemetryProviders.Meter.Meter("trip-service/events"),
 		logger,
 		cfg.TripEventsTopic,
+		cfg.DB.QueryTimeout,
 	)
 	if err != nil {
 		_ = telemetryProviders.Shutdown(ctx)
@@ -222,8 +223,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 	positionHandler.SetMetrics(positionMetrics)
 	handler.SetPositionHandler(positionHandler)
 	grpcHandler := grpctrip.NewServer(
-		grpccreate.New(createTrip),
-		grpcget.New(getTrip),
+		grpccreate.New(createTrip, cfg.DB.QueryTimeout),
+		grpcget.New(getTrip, cfg.DB.QueryTimeout),
 		grpcfinish.New(finishTrip),
 		grpcaddposition.New(
 			savePosition,
@@ -238,7 +239,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		logger,
 		telemetryProviders.Tracer.Tracer("trip-service/grpc"),
 		telemetryProviders.Meter.Meter("trip-service/grpc"),
-		cfg.DB.QueryTimeout,
+		cfg.GRPCRequestTimeout,
 	)
 	if err != nil {
 		_ = telemetryProviders.Shutdown(ctx)

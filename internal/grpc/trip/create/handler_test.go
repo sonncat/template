@@ -61,7 +61,7 @@ func TestHandleCreatesTrip(t *testing.T) {
 		Execute(gomock.Any(), gomock.Eq(expected)).
 		Return(created, nil)
 
-	response, err := New(usecase).Handle(context.Background(), request)
+	response, err := New(usecase, time.Second).Handle(context.Background(), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestHandleRejectsInvalidRequest(t *testing.T) {
 		EndPoint:   &tripv1.Coordinates{},
 	}
 
-	response, err := New(usecase).Handle(context.Background(), request)
+	response, err := New(usecase, time.Second).Handle(context.Background(), request)
 
 	if response != nil {
 		t.Errorf("response = %v, want nil", response)
@@ -140,7 +140,7 @@ func TestHandleMapsUseCaseErrors(t *testing.T) {
 				EndPoint:   &tripv1.Coordinates{},
 			}
 
-			response, err := New(usecase).Handle(context.Background(), request)
+			response, err := New(usecase, time.Second).Handle(context.Background(), request)
 
 			if response != nil {
 				t.Errorf("response = %v, want nil", response)

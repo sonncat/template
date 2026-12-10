@@ -2,6 +2,7 @@ package get
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,11 +21,12 @@ type tripUseCase interface {
 // Handler обрабатывает gRPC-запрос получения поездки
 type Handler struct {
 	usecase tripUseCase
+	timeout time.Duration
 }
 
 // New создаёт обработчик получения поездки
-func New(usecase tripUseCase) *Handler {
-	return &Handler{usecase: usecase}
+func New(usecase tripUseCase, timeout time.Duration) *Handler {
+	return &Handler{usecase: usecase, timeout: timeout}
 }
 
 // Handle получает поездку по идентификатору
@@ -36,6 +38,9 @@ func (h *Handler) Handle(
 	if err != nil {
 		return nil, rpcerror.FromDomain(err)
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, h.timeout)
+	defer cancel()
 
 	result, err := h.usecase.Execute(ctx, id)
 	if err != nil {

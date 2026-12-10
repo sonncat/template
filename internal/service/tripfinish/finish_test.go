@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/metric/noop"
@@ -25,7 +26,7 @@ func newTestService(
 	meter := noop.NewMeterProvider().Meter("test")
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 
-	service, err := New(next, publisher, meter, logger, "trip.events.v1")
+	service, err := New(next, publisher, meter, logger, "trip.events.v1", time.Second)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -85,5 +86,32 @@ func TestExecuteDoesNotPublishWhenFinishFails(t *testing.T) {
 	got, err := newTestService(t, next, publisher).Execute(context.Background(), id)
 	if got != nil || !errors.Is(err, domain.ErrTripCompleted) {
 		t.Errorf("Execute() = %v, %v; want ErrTripCompleted", got, err)
+	}
+}
+
+func TestExecuteUsesSeparateDatabaseContext(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	next := NewMockfinishUseCase(ctrl)
+	publisher := NewMockeventPublisher(ctrl)
+	id := uuid.New()
+	trip := &model.Trip{ID: id}
+	next.EXPECT().Execute(gomock.Any(), id).DoAndReturn(func(ctx context.Context, _ uuid.UUID) (*model.Trip, error) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("database context has no deadline")
+		}
+		return trip, nil
+	})
+	publisher.EXPECT().PublishCompleted(gomock.Any(), trip).DoAndReturn(func(ctx context.Context, _ *model.Trip) error {
+		if _, ok := ctx.Deadline(); ok {
+			t.Error("publisher received database deadline")
+		}
+		if ctx.Err() != nil {
+			t.Errorf("publisher context canceled: %v", ctx.Err())
+		}
+		return nil
+	})
+	got, err := newTestService(t, next, publisher).Execute(context.Background(), id)
+	if err != nil || got != trip {
+		t.Errorf("Execute() = %v, %v; want trip and nil", got, err)
 	}
 }

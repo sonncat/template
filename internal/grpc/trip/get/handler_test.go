@@ -3,6 +3,7 @@ package get
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/mock/gomock"
@@ -24,7 +25,7 @@ func TestHandleGetsTrip(t *testing.T) {
 		Execute(gomock.Any(), id).
 		Return(&model.Trip{ID: id, Status: trip.StatusActive}, nil)
 
-	response, err := New(usecase).Handle(
+	response, err := New(usecase, time.Second).Handle(
 		context.Background(),
 		&tripv1.GetTripRequest{TripId: id.String()},
 	)
@@ -41,7 +42,7 @@ func TestHandleRejectsInvalidID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	usecase := NewMocktripUseCase(ctrl)
 
-	response, err := New(usecase).Handle(
+	response, err := New(usecase, time.Second).Handle(
 		context.Background(),
 		&tripv1.GetTripRequest{TripId: "invalid"},
 	)
@@ -60,7 +61,7 @@ func TestHandleTripNotFound(t *testing.T) {
 		Execute(gomock.Any(), id).
 		Return(nil, domain.ErrTripNotFound)
 
-	response, err := New(usecase).Handle(
+	response, err := New(usecase, time.Second).Handle(
 		context.Background(),
 		&tripv1.GetTripRequest{TripId: id.String()},
 	)

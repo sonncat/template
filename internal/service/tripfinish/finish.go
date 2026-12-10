@@ -32,6 +32,7 @@ type Service struct {
 	duration  metric.Float64Histogram
 	logger    *slog.Logger
 	topic     string
+	dbTimeout time.Duration
 }
 
 // New создаёт обёртку завершения поездки
@@ -41,6 +42,7 @@ func New(
 	meter metric.Meter,
 	logger *slog.Logger,
 	topic string,
+	dbTimeout time.Duration,
 ) (*Service, error) {
 	published, err := meter.Int64Counter(
 		"tripgo.events.published",
@@ -69,12 +71,15 @@ func New(
 		duration:  duration,
 		logger:    logger,
 		topic:     topic,
+		dbTimeout: dbTimeout,
 	}, nil
 }
 
 // Execute завершает поездку и пытается отправить событие
 func (s *Service) Execute(ctx context.Context, id uuid.UUID) (*model.Trip, error) {
-	trip, err := s.next.Execute(ctx, id)
+	dbCtx, cancel := context.WithTimeout(ctx, s.dbTimeout)
+	trip, err := s.next.Execute(dbCtx, id)
+	cancel()
 	if err != nil {
 		return nil, err
 	}
