@@ -54,6 +54,8 @@ func TestPoolSkipsCancelledTaskAndContinuesAfterPushError(t *testing.T) {
 	reader := newMockStaleReader(t, []model.StaleTrip{cancelled, first, second})
 
 	scanner := NewScanner(reader, time.Minute, 3, testLogger())
+	metrics := &recordedMetrics{checks: make(map[string]int), requests: make(map[string]int)}
+	scanner.SetObservability(metrics, scanner.tracer)
 	scanner.Scan(context.Background())
 	scanner.Cancel(cancelled.TripID)
 
@@ -72,6 +74,13 @@ func TestPoolSkipsCancelledTaskAndContinuesAfterPushError(t *testing.T) {
 
 	pushState.mu.Lock()
 	defer pushState.mu.Unlock()
+
+	metrics.mu.Lock()
+	cancelledCount := metrics.requests["cancelled"]
+	metrics.mu.Unlock()
+	if cancelledCount != 1 {
+		t.Errorf("cancelled requests = %d, want 1", cancelledCount)
+	}
 
 	if len(pushState.calls) != 2 {
 		t.Fatalf("push calls = %d, want 2", len(pushState.calls))

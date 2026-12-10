@@ -128,6 +128,9 @@ func (p *WorkerPool) handleTask(item *task) {
 	}()
 
 	if !p.scanner.queue.claim(item) {
+		if p.scanner.metrics != nil {
+			p.scanner.metrics.PositionRequest(p.ctx, "cancelled", 0)
+		}
 		return
 	}
 

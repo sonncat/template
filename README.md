@@ -259,7 +259,7 @@ tripgo_commands_consumed_total
 tripgo_consumer_lag
 ```
 
-У `tripgo_stale_checks_total` есть результаты `queued`, `duplicate` и `dropped`. Счётчик `tripgo_position_requests_total` различает `success`, `error` и `dropped`. Спан обработки задачи связан со спаном проверки через span link — ссылку между асинхронными операциями. Вызов Push Service записывается отдельным дочерним спаном обработки.
+У `tripgo_stale_checks_total` есть результаты `queued`, `duplicate` и `dropped`. Счётчик `tripgo_position_requests_total` различает `success`, `error`, `cancelled` и `dropped`. `cancelled` означает, что координата пришла, пока задача ждала в очереди; такой случай не попадает в гистограмму длительности вызова Push Service. Спан обработки задачи связан со спаном проверки через span link — ссылку между асинхронными операциями. Вызов Push Service записывается отдельным дочерним спаном обработки.
 
 Метрики gRPC содержат метод и код статуса. `tripgo_events_published_total` различает `ok` и `error`, `tripgo_commands_consumed_total` — `ok`, `duplicate` и `dlq`; `tripgo_consumer_lag` показывает суммарное отставание группы. `messaging_publish_duration_seconds_count` содержит метку топика.
 
