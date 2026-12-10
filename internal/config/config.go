@@ -4,24 +4,36 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
 type Config struct {
-	HTTPAddr          string
-	HTTPReadTimeout   time.Duration
-	HTTPHeaderTimeout time.Duration
-	HTTPWriteTimeout  time.Duration
-	HTTPIdleTimeout   time.Duration
-	LogLevel          string
-	ShutdownTimeout   time.Duration
+	HTTPAddr           string
+	GRPCAddr           string
+	GRPCRequestTimeout time.Duration
+	HTTPReadTimeout    time.Duration
+	HTTPHeaderTimeout  time.Duration
+	HTTPWriteTimeout   time.Duration
+	HTTPIdleTimeout    time.Duration
+	LogLevel           string
+	ShutdownTimeout    time.Duration
 
-	PositionCheckInterval time.Duration
-	PositionStaleAfter    time.Duration
-	PositionWorkers       int32
-	PositionQueueSize     int32
-	PushHTTPURL           string
-	PushRequestTimeout    time.Duration
+	PositionCheckInterval     time.Duration
+	PositionStaleAfter        time.Duration
+	PositionWorkers           int32
+	PositionQueueSize         int32
+	PushGRPCAddr              string
+	PushRequestTimeout        time.Duration
+	BrokerBrokers             []string
+	TripEventsTopic           string
+	BrokerPublishTimeout      time.Duration
+	TripCommandsTopic         string
+	TripCommandsDLQTopic      string
+	ConsumerGroup             string
+	ConsumerWorkers           int32
+	ConsumerBatchSize         int32
+	ConsumerReconnectInterval time.Duration
 
 	DB Database
 }
@@ -39,8 +51,20 @@ func Load() (*Config, error) {
 	cfg := &Config{}
 
 	var err error
+	if err := loadKafkaConfig(cfg); err != nil {
+		return nil, err
+	}
 
 	cfg.HTTPAddr, err = requiredString("HTTP_ADDR")
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.GRPCAddr, err = requiredString("GRPC_ADDR")
+	if err != nil {
+		return nil, err
+	}
+	cfg.GRPCRequestTimeout, err = requiredDuration("GRPC_REQUEST_TIMEOUT")
 	if err != nil {
 		return nil, err
 	}
@@ -138,13 +162,17 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("POSITION_QUEUE_SIZE must be at least 1")
 	}
 
-	cfg.PushHTTPURL, err = requiredString("PUSH_HTTP_URL")
+	cfg.PushGRPCAddr, err = requiredString("PUSH_GRPC_ADDR")
 	if err != nil {
 		return nil, err
 	}
 
 	cfg.PushRequestTimeout, err = durationOrDefault("PUSH_REQUEST_TIMEOUT", time.Second)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := loadConsumerConfig(cfg); err != nil {
 		return nil, err
 	}
 
@@ -205,4 +233,76 @@ func requiredInt32(key string) (int32, error) {
 	}
 
 	return int32(number), nil
+}
+
+func requiredBrokers() ([]string, error) {
+	value, err := requiredString("BROKER_BROKERS")
+	if err != nil {
+		return nil, err
+	}
+
+	var brokers []string
+
+	for _, broker := range strings.Split(value, ",") {
+		broker = strings.TrimSpace(broker)
+		if broker == "" {
+			return nil, fmt.Errorf("BROKER_BROKERS contains an empty address")
+		}
+
+		brokers = append(brokers, broker)
+	}
+
+	return brokers, nil
+}
+
+func loadConsumerConfig(cfg *Config) error {
+	var err error
+	cfg.TripCommandsTopic, err = requiredString("TRIP_COMMANDS_TOPIC")
+	if err != nil {
+		return err
+	}
+	cfg.TripCommandsDLQTopic, err = requiredString("TRIP_COMMANDS_DLQ_TOPIC")
+	if err != nil {
+		return err
+	}
+	cfg.ConsumerReconnectInterval, err = requiredDuration("CONSUMER_RECONNECT_INTERVAL")
+	if err != nil {
+		return err
+	}
+	cfg.ConsumerGroup, err = requiredString("CONSUMER_GROUP")
+	if err != nil {
+		return err
+	}
+	cfg.ConsumerWorkers, err = requiredInt32("CONSUMER_WORKERS")
+	if err != nil {
+		return err
+	}
+	if cfg.ConsumerWorkers < 1 {
+		return fmt.Errorf("CONSUMER_WORKERS must be positive")
+	}
+	cfg.ConsumerBatchSize, err = requiredInt32("CONSUMER_BATCH_SIZE")
+	if err != nil {
+		return err
+	}
+	if cfg.ConsumerBatchSize < 1 {
+		return fmt.Errorf("CONSUMER_BATCH_SIZE must be positive")
+	}
+	return nil
+}
+
+func loadKafkaConfig(cfg *Config) error {
+	var err error
+	cfg.BrokerBrokers, err = requiredBrokers()
+	if err != nil {
+		return err
+	}
+	cfg.TripEventsTopic, err = requiredString("TRIP_EVENTS_TOPIC")
+	if err != nil {
+		return err
+	}
+	cfg.BrokerPublishTimeout, err = requiredDuration("BROKER_PUBLISH_TIMEOUT")
+	if err != nil {
+		return err
+	}
+	return nil
 }

@@ -9,6 +9,11 @@ import (
 	"github.com/sonncat/template/internal/domain/validation"
 )
 
+const (
+	testStartPointField = "start_point"
+	testEndPointField   = "end_point"
+)
+
 func TestValidate(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -50,12 +55,12 @@ func TestValidate(t *testing.T) {
 		{
 			name:      "invalid start latitude",
 			change:    func(trip *Trip) { trip.StartLatitude = 91 },
-			wantField: "start_point",
+			wantField: testStartPointField,
 		},
 		{
 			name:      "invalid end longitude",
 			change:    func(trip *Trip) { trip.EndLongitude = 181 },
-			wantField: "end_point",
+			wantField: testEndPointField,
 		},
 	}
 

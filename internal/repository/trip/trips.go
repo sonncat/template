@@ -79,7 +79,7 @@ func (r *TripsRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.Tri
 	q := sq.Select(
 		"id", "user_id", "driver_id",
 		"start_latitude", "start_longitude", "end_latitude", "end_longitude",
-		"price", "status", "started_at", "finished_at", "created_at", "updated_at",
+		"price", "status", "started_at", "finished_at", "last_position_at", "created_at", "updated_at",
 	).
 		From("trips").
 		Where(sq.Eq{"id": id}).
@@ -94,7 +94,7 @@ func (r *TripsRepository) GetByID(ctx context.Context, id uuid.UUID) (*model.Tri
 	err = exec.QueryRow(ctx, sql, args...).Scan(
 		&t.ID, &t.UserID, &t.DriverID,
 		&t.StartLatitude, &t.StartLongitude, &t.EndLatitude, &t.EndLongitude,
-		&t.Price, &t.Status, &t.StartedAt, &t.FinishedAt, &t.CreatedAt, &t.UpdatedAt,
+		&t.Price, &t.Status, &t.StartedAt, &t.FinishedAt, &t.LastPositionAt, &t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

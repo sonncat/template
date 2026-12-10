@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
+const positionRequestCancelled = "cancelled"
+
 // PositionMetrics хранит инструменты наблюдения за опросом координат
 type PositionMetrics struct {
 	saved    metric.Int64Counter
@@ -97,7 +99,9 @@ func (m *PositionMetrics) PositionRequest(
 	attributes := metric.WithAttributes(attribute.String("result", result))
 
 	m.requests.Add(ctx, 1, attributes)
-	m.duration.Record(ctx, elapsed.Seconds(), attributes)
+	if result != positionRequestCancelled {
+		m.duration.Record(ctx, elapsed.Seconds(), attributes)
+	}
 }
 
 // PositionRequestDropped учитывает задачу, отброшенную из-за заполненной очереди

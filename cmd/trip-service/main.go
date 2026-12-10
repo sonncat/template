@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"google.golang.org/grpc"
 
 	"github.com/sonncat/template/internal/config"
 	"github.com/sonncat/template/internal/container"
@@ -39,7 +42,23 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := &http.Server{
+	grpcListener, err := net.Listen("tcp", cfg.GRPCAddr)
+	if err != nil {
+		logger.Error("listen for gRPC", "address", cfg.GRPCAddr, "error", err)
+
+		cleanupCtx, cleanupCancel := context.WithTimeout(
+			context.Background(),
+			cfg.ShutdownTimeout,
+		)
+		if closeErr := app.Close(cleanupCtx); closeErr != nil {
+			logger.Error("close application", "error", closeErr)
+		}
+		cleanupCancel()
+		appCancel()
+		os.Exit(1)
+	}
+
+	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           app.Handler,
 		ReadTimeout:       cfg.HTTPReadTimeout,
@@ -48,11 +67,24 @@ func main() {
 		IdleTimeout:       cfg.HTTPIdleTimeout,
 	}
 
-	serverErrors := make(chan error, 1)
+	serverErrors := make(chan error, 2)
 
 	go func() {
-		logger.Info("server listening", "address", cfg.HTTPAddr)
-		serverErrors <- srv.ListenAndServe()
+		logger.Info("HTTP server listening", "address", cfg.HTTPAddr)
+
+		if serveErr := httpServer.ListenAndServe(); serveErr != nil &&
+			!errors.Is(serveErr, http.ErrServerClosed) {
+			serverErrors <- fmt.Errorf("HTTP server: %w", serveErr)
+		}
+	}()
+
+	go func() {
+		logger.Info("gRPC server listening", "address", cfg.GRPCAddr)
+
+		if serveErr := app.GRPCServer.Serve(grpcListener); serveErr != nil &&
+			!errors.Is(serveErr, grpc.ErrServerStopped) {
+			serverErrors <- fmt.Errorf("gRPC server: %w", serveErr)
+		}
 	}()
 
 	stop := make(chan os.Signal, 1)
@@ -63,19 +95,36 @@ func main() {
 	select {
 	case <-stop:
 		logger.Info("shutdown signal received")
-	case err := <-serverErrors:
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("server error", "error", err)
-			exitCode = 1
-		}
+	case serveErr := <-serverErrors:
+		logger.Error("server error", "error", serveErr)
+		exitCode = 1
 	}
 
 	signal.Stop(stop)
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	shutdownCtx, shutdownCancel := context.WithTimeout(
+		context.Background(),
+		cfg.ShutdownTimeout,
+	)
 
-	if err := shutdownHTTP(shutdownCtx, srv); err != nil {
-		logger.Error("graceful shutdown failed; server closed", "error", err)
+	httpShutdownDone := make(chan error, 1)
+	grpcShutdownDone := make(chan error, 1)
+
+	go func() {
+		httpShutdownDone <- shutdownHTTP(shutdownCtx, httpServer)
+	}()
+
+	go func() {
+		grpcShutdownDone <- shutdownGRPC(shutdownCtx, app.GRPCServer)
+	}()
+
+	if err := <-httpShutdownDone; err != nil {
+		logger.Error("HTTP graceful shutdown failed; server closed", "error", err)
+		exitCode = 1
+	}
+
+	if err := <-grpcShutdownDone; err != nil {
+		logger.Error("gRPC graceful shutdown failed; server stopped", "error", err)
 		exitCode = 1
 	}
 
@@ -92,8 +141,7 @@ func main() {
 	}
 }
 
-// shutdownHTTP ожидает завершения запросов и принудительно закрывает сервер
-// при ошибке или истечении срока ожидания
+// shutdownHTTP ожидает завершения запросов и закрывает сервер при ошибке
 func shutdownHTTP(ctx context.Context, srv *http.Server) error {
 	err := srv.Shutdown(ctx)
 	if err == nil {
@@ -108,4 +156,24 @@ func shutdownHTTP(ctx context.Context, srv *http.Server) error {
 	}
 
 	return fmt.Errorf("graceful shutdown: %w", err)
+}
+
+// shutdownGRPC ожидает завершения запросов в пределах общего срока остановки
+func shutdownGRPC(ctx context.Context, srv *grpc.Server) error {
+	done := make(chan struct{})
+
+	go func() {
+		srv.GracefulStop()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		srv.Stop()
+		<-done
+
+		return fmt.Errorf("graceful shutdown: %w", ctx.Err())
+	}
 }

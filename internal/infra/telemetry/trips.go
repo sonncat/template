@@ -52,6 +52,12 @@ func NewTripEvents(meter metric.Meter, logger *slog.Logger) (*TripEvents, error)
 	}, nil
 }
 
+// TripCreated учитывает успешно созданную поездку
+func (e *TripEvents) TripCreated(ctx context.Context) {
+	e.created.Add(ctx, 1)
+	e.logEvent(ctx, "trip created")
+}
+
 // ObserveCreate оборачивает usecase создания наблюдением за успешным результатом
 func (e *TripEvents) ObserveCreate(next createTripUseCase) *ObservedCreate {
 	return &ObservedCreate{next: next, events: e}
@@ -74,8 +80,7 @@ func (o *ObservedCreate) Execute(ctx context.Context, trip *model.Trip) (*model.
 		return nil, err
 	}
 
-	o.events.created.Add(ctx, 1)
-	o.events.logEvent(ctx, "trip created")
+	o.events.TripCreated(ctx)
 
 	return created, nil
 }
