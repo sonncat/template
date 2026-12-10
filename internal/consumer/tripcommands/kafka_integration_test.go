@@ -5,6 +5,7 @@ package tripcommands_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/metric/noop"
 
@@ -27,8 +29,7 @@ import (
 
 func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 	brokers, databaseURL := os.Getenv("BROKER_BROKERS"), os.Getenv("DATABASE_URL")
-	topic, dlq, group := os.Getenv("TRIP_COMMANDS_TOPIC"), os.Getenv("TRIP_COMMANDS_DLQ_TOPIC"), os.Getenv("CONSUMER_GROUP")
-	if brokers == "" || databaseURL == "" || topic == "" || dlq == "" || group == "" {
+	if brokers == "" || databaseURL == "" {
 		t.Fatal("Kafka and database configuration is required")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -43,6 +44,41 @@ func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	admin := kadm.NewClient(client)
+	testID := uuid.NewString()
+	topic := "trip.commands.test." + testID
+	dlq := topic + ".dlq"
+	group := "trip-service-test-" + testID
+	createdTopics := make([]string, 0, 2)
+	groupStarted := false
+	defer func() {
+		cleanupCtx, stop := context.WithTimeout(context.Background(), 15*time.Second)
+		defer stop()
+		if groupStarted {
+			if _, err := admin.DeleteGroup(cleanupCtx, group); err != nil && !errors.Is(err, kerr.GroupIDNotFound) {
+				t.Errorf("delete test group %s: %v", group, err)
+			}
+		}
+		for _, createdTopic := range createdTopics {
+			if _, err := admin.DeleteTopic(cleanupCtx, createdTopic); err != nil {
+				t.Errorf("delete test topic %s: %v", createdTopic, err)
+			}
+		}
+	}()
+	for _, name := range []string{topic, dlq} {
+		if _, err := admin.CreateTopic(ctx, 1, 1, nil, name); err != nil {
+			t.Fatalf("create test topic %s: %v", name, err)
+		}
+		createdTopics = append(createdTopics, name)
+	}
+	commandID, userID, driverID := uuid.New(), uuid.New(), uuid.New()
+	defer func() {
+		cleanupCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if _, err := pool.Exec(cleanupCtx, "DELETE FROM trips WHERE user_id = $1", userID); err != nil {
+			t.Errorf("cleanup test trip for user %s: %v", userID, err)
+		}
+	}()
 	tx := txmanager.NewPgxTxManager(pool)
 	executor := tripcommand.New(tx, repository.NewCommandsRepository(pool), createtrip.New(repository.NewTripsRepository(pool), tx), nil)
 	consumer, err := tripcommands.NewConsumer(strings.Split(brokers, ","), topic, group, dlq, 2, 20, 3*time.Second, 3*time.Second, time.Second, executor, noop.NewMeterProvider().Meter("test"), slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -50,6 +86,7 @@ func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	consumer.Start(ctx)
+	groupStarted = true
 	defer func() {
 		stopCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
@@ -57,7 +94,6 @@ func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 			t.Errorf("stop consumer: %v", err)
 		}
 	}()
-	commandID, userID, driverID := uuid.New(), uuid.New(), uuid.New()
 	message, err := json.Marshal(map[string]any{
 		"command_id": commandID, "user_id": userID, "driver_id": driverID,
 		"start_point": map[string]float64{"latitude": 0, "longitude": 0},
@@ -72,7 +108,6 @@ func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 		t.Fatalf("publish command: %v", err)
 	}
 	t.Logf("test command_id=%s user_id=%s partition=%d offset=%d", commandID, userID, record.Partition, record.Offset)
-	admin := kadm.NewClient(client)
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -83,11 +118,6 @@ func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 		offsets, offsetErr := admin.FetchOffsets(ctx, group)
 		offset, ok := offsets.Lookup(topic, record.Partition)
 		if count == 1 && offsetErr == nil && ok && offset.Err == nil && offset.At > record.Offset {
-			cleanupCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
-			defer stop()
-			if _, err := pool.Exec(cleanupCtx, "DELETE FROM trips WHERE user_id = $1", userID); err != nil {
-				t.Fatalf("cleanup test trip %s: %v", userID, err)
-			}
 			return
 		}
 		select {
