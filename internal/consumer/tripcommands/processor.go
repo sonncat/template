@@ -37,6 +37,7 @@ type Processor struct {
 	processingTimeout time.Duration
 	publishTimeout    time.Duration
 	consumed          metric.Int64Counter
+	publishDuration   metric.Float64Histogram
 	logger            *slog.Logger
 	tracer            trace.Tracer
 }
@@ -47,11 +48,20 @@ func NewProcessor(commands commandExecutor, dlq dlqSender, dlqTopic string, proc
 	if err != nil {
 		return nil, fmt.Errorf("create commands counter: %w", err)
 	}
+	publishDuration, err := meter.Float64Histogram(
+		"messaging.publish.duration",
+		metric.WithDescription("Duration of event publication"),
+		metric.WithUnit("s"),
+		metric.WithExplicitBucketBoundaries(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create publish duration histogram: %w", err)
+	}
 	tracer := noop.NewTracerProvider().Tracer("trip-service/commands")
 	if len(tracers) > 0 && tracers[0] != nil {
 		tracer = tracers[0]
 	}
-	return &Processor{tracer: tracer, commands: commands, dlq: dlq, dlqTopic: dlqTopic, processingTimeout: processingTimeout, publishTimeout: publishTimeout, consumed: consumed, logger: logger}, nil
+	return &Processor{tracer: tracer, publishDuration: publishDuration, commands: commands, dlq: dlq, dlqTopic: dlqTopic, processingTimeout: processingTimeout, publishTimeout: publishTimeout, consumed: consumed, logger: logger}, nil
 }
 
 // Handle возвращает nil только после обработки или подтверждённой отправки в DLQ
@@ -85,7 +95,12 @@ func (p *Processor) Handle(ctx context.Context, record *kgo.Record) error {
 	}
 	span.RecordError(err)
 	span.SetStatus(codes.Error, "command processing failed")
-	p.logger.ErrorContext(ctx, "send command to DLQ", "topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", err)
+	spanContext := span.SpanContext()
+	if spanContext.IsValid() {
+		p.logger.ErrorContext(ctx, "send command to DLQ", "topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", err, "trace_id", spanContext.TraceID().String(), "span_id", spanContext.SpanID().String())
+	} else {
+		p.logger.ErrorContext(ctx, "send command to DLQ", "topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", err)
+	}
 	headers := append([]kgo.RecordHeader(nil), record.Headers...)
 	headers = append(headers,
 		kgo.RecordHeader{Key: "dlq.reason", Value: []byte(reason)},
@@ -98,7 +113,11 @@ func (p *Processor) Handle(ctx context.Context, record *kgo.Record) error {
 	dlqRecord := &kgo.Record{Topic: p.dlqTopic, Key: record.Key, Value: record.Value, Headers: headers}
 	publishCtx, cancel := context.WithTimeout(ctx, p.publishTimeout)
 	defer cancel()
-	if sendErr := p.dlq.ProduceSync(publishCtx, dlqRecord).FirstErr(); sendErr != nil {
+	started := time.Now()
+	sendErr := p.dlq.ProduceSync(publishCtx, dlqRecord).FirstErr()
+	p.publishDuration.Record(ctx, time.Since(started).Seconds(), metric.WithAttributes(attribute.String("messaging.destination.name", p.dlqTopic)))
+	if sendErr != nil {
+		span.RecordError(sendErr)
 		return fmt.Errorf("publish to DLQ: %w", sendErr)
 	}
 	p.consumed.Add(ctx, 1, metric.WithAttributes(attribute.String("result", "dlq")))

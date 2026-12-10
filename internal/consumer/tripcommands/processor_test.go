@@ -16,7 +16,7 @@ import (
 
 func testProcessor(t *testing.T, executor commandExecutor, sender dlqSender) *Processor {
 	t.Helper()
-	p, err := NewProcessor(executor, sender, "trip.commands.v1.dlq", time.Second, time.Second, noop.NewMeterProvider().Meter("test"), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	p, err := NewProcessor(executor, sender, testDLQTopic, time.Second, time.Second, noop.NewMeterProvider().Meter("test"), slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestProcessorSendsInvalidMessageToDLQ(t *testing.T) {
 			t.Fatalf("records = %d", len(records))
 		}
 		record := records[0]
-		if record.Topic != "trip.commands.v1.dlq" || string(record.Key) != "key" || string(record.Value) != "bad json" {
+		if record.Topic != testDLQTopic || string(record.Key) != "key" || string(record.Value) != "bad json" {
 			t.Errorf("unexpected DLQ record: %+v", record)
 		}
 		headers := make(map[string]string)

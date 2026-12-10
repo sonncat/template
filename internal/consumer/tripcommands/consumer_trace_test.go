@@ -31,7 +31,7 @@ func TestConsumerExtractsTraceContext(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	sender := NewMockdlqSender(ctrl)
 	sender.EXPECT().ProduceSync(gomock.Any(), gomock.Any()).Return(kgo.ProduceResults{{}})
-	processor, err := NewProcessor(NewMockcommandExecutor(ctrl), sender, "trip.commands.v1.dlq", time.Second, time.Second, noop.NewMeterProvider().Meter("test"), slog.New(slog.NewJSONHandler(io.Discard, nil)), provider.Tracer("test"))
+	processor, err := NewProcessor(NewMockcommandExecutor(ctrl), sender, testDLQTopic, time.Second, time.Second, noop.NewMeterProvider().Meter("test"), slog.New(slog.NewJSONHandler(io.Discard, nil)), provider.Tracer("test"))
 	if err != nil {
 		t.Fatal(err)
 	}
