@@ -17,6 +17,8 @@ import (
 	grpccodes "google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/sonncat/template/internal/grpc/trip/rpcerror"
 )
 
 type metadataCarrier metadata.MD
@@ -85,6 +87,7 @@ func NewUnary(
 		defer span.End()
 
 		defer func() {
+			spanContext := span.SpanContext()
 			if recovered := recover(); recovered != nil {
 				logger.ErrorContext(
 					ctx,
@@ -92,10 +95,16 @@ func NewUnary(
 					"method", info.FullMethod,
 					"panic", recovered,
 					"stack", string(debug.Stack()),
+					"trace_id", spanContext.TraceID().String(),
+					"span_id", spanContext.SpanID().String(),
 				)
 
 				response = nil
 				resultErr = status.Error(grpccodes.Internal, "internal server error")
+			}
+
+			if cause := rpcerror.InternalCause(resultErr); cause != nil {
+				logger.ErrorContext(ctx, "gRPC internal error", "method", info.FullMethod, "error", cause, "trace_id", spanContext.TraceID().String(), "span_id", spanContext.SpanID().String())
 			}
 
 			code := status.Code(resultErr)
@@ -117,7 +126,6 @@ func NewUnary(
 				),
 			)
 
-			spanContext := span.SpanContext()
 			logger.InfoContext(
 				ctx,
 				"gRPC request handled",

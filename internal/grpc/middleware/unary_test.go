@@ -14,6 +14,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const testGetTripMethod = "/tripgo.trip.v1.TripService/GetTrip"
+
 func newTestInterceptor(t *testing.T) grpc.UnaryServerInterceptor {
 	t.Helper()
 
@@ -33,7 +35,7 @@ func TestUnaryCallsHandlerWithDeadline(t *testing.T) {
 	interceptor := newTestInterceptor(t)
 
 	info := &grpc.UnaryServerInfo{
-		FullMethod: "/tripgo.trip.v1.TripService/GetTrip",
+		FullMethod: testGetTripMethod,
 	}
 
 	response, err := interceptor(
@@ -61,7 +63,7 @@ func TestUnaryRecoversPanic(t *testing.T) {
 	interceptor := newTestInterceptor(t)
 
 	info := &grpc.UnaryServerInfo{
-		FullMethod: "/tripgo.trip.v1.TripService/GetTrip",
+		FullMethod: testGetTripMethod,
 	}
 
 	response, err := interceptor(

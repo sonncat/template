@@ -10,6 +10,31 @@ import (
 	"github.com/sonncat/template/internal/domain"
 )
 
+type internalError struct {
+	cause error
+}
+
+func (e *internalError) Error() string {
+	return e.GRPCStatus().Err().Error()
+}
+
+func (e *internalError) Unwrap() error {
+	return e.cause
+}
+
+func (e *internalError) GRPCStatus() *status.Status {
+	return status.New(codes.Internal, "internal server error")
+}
+
+// InternalCause возвращает исходную ошибку, скрытую от gRPC-клиента
+func InternalCause(err error) error {
+	var internal *internalError
+	if errors.As(err, &internal) {
+		return internal.cause
+	}
+	return nil
+}
+
 // FromDomain переводит ошибки приложения в статусы gRPC
 func FromDomain(err error) error {
 	if err == nil {
@@ -34,6 +59,6 @@ func FromDomain(err error) error {
 	case errors.Is(err, domain.ErrDriverBusy):
 		return status.Error(codes.AlreadyExists, "driver already has an active trip")
 	default:
-		return status.Error(codes.Internal, "internal server error")
+		return &internalError{cause: err}
 	}
 }
