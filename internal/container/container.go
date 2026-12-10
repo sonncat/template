@@ -320,7 +320,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		}
 	}()
 
-	commandService := tripcommand.New(txManager, repository.NewCommandsRepository(pool), createtrip.New(tripsRepo, txManager))
+	commandService := tripcommand.New(txManager, repository.NewCommandsRepository(pool), createtrip.New(tripsRepo, txManager), tripEvents.TripCreated)
 	consumer, err := tripcommands.NewConsumer(
 		cfg.BrokerBrokers, cfg.TripCommandsTopic, cfg.ConsumerGroup, cfg.TripCommandsDLQTopic,
 		int(cfg.ConsumerWorkers), int(cfg.ConsumerBatchSize), cfg.DB.QueryTimeout, cfg.BrokerPublishTimeout, cfg.ConsumerReconnectInterval,

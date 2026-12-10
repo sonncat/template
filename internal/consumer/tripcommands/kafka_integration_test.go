@@ -44,7 +44,7 @@ func TestKafkaCommandCreatesTripIntegration(t *testing.T) {
 	}
 	defer client.Close()
 	tx := txmanager.NewPgxTxManager(pool)
-	executor := tripcommand.New(tx, repository.NewCommandsRepository(pool), createtrip.New(repository.NewTripsRepository(pool), tx))
+	executor := tripcommand.New(tx, repository.NewCommandsRepository(pool), createtrip.New(repository.NewTripsRepository(pool), tx), nil)
 	consumer, err := tripcommands.NewConsumer(strings.Split(brokers, ","), topic, group, dlq, 2, 20, 3*time.Second, 3*time.Second, time.Second, executor, noop.NewMeterProvider().Meter("test"), slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

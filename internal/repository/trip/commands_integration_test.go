@@ -63,7 +63,7 @@ func TestCommandConcurrentDuplicateIntegration(t *testing.T) {
 	trip := commandTestTrip(t, pool)
 	commandID := uuid.New()
 	tx := txmanager.NewPgxTxManager(pool)
-	service := tripcommand.New(tx, repository.NewCommandsRepository(pool), createtrip.New(repository.NewTripsRepository(pool), tx))
+	service := tripcommand.New(tx, repository.NewCommandsRepository(pool), createtrip.New(repository.NewTripsRepository(pool), tx), nil)
 	type result struct {
 		duplicate bool
 		err       error
@@ -116,7 +116,7 @@ func TestCommandMarkFailureRollsBackIntegration(t *testing.T) {
 	store := repository.NewCommandsRepository(pool)
 	creator := createtrip.New(repository.NewTripsRepository(pool), tx)
 	want := errors.New("mark failed")
-	service := tripcommand.New(tx, failMarkStore{CommandsRepository: store, err: want}, creator)
+	service := tripcommand.New(tx, failMarkStore{CommandsRepository: store, err: want}, creator, nil)
 	if _, err := service.Execute(ctx, commandID, trip); !errors.Is(err, want) {
 		t.Fatalf("error = %v, want %v", err, want)
 	}
@@ -130,7 +130,7 @@ func TestCommandMarkFailureRollsBackIntegration(t *testing.T) {
 	// Повтор после отката должен создать поездку
 	retry := *trip
 	retry.ID = uuid.Nil
-	duplicate, err := tripcommand.New(tx, store, creator).Execute(ctx, commandID, &retry)
+	duplicate, err := tripcommand.New(tx, store, creator, nil).Execute(ctx, commandID, &retry)
 	if err != nil || duplicate {
 		t.Errorf("retry duplicate = %v, error = %v", duplicate, err)
 	}

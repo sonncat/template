@@ -26,14 +26,15 @@ type tripCreator interface {
 
 // Service создаёт поездку по команде с защитой от повторной доставки
 type Service struct {
-	tx       transactionManager
-	commands commandStore
-	trips    tripCreator
+	tx        transactionManager
+	commands  commandStore
+	trips     tripCreator
+	onCreated func(context.Context)
 }
 
 // New создаёт обработчик команды
-func New(tx transactionManager, commands commandStore, trips tripCreator) *Service {
-	return &Service{tx: tx, commands: commands, trips: trips}
+func New(tx transactionManager, commands commandStore, trips tripCreator, onCreated func(context.Context)) *Service {
+	return &Service{tx: tx, commands: commands, trips: trips, onCreated: onCreated}
 }
 
 // Execute возвращает true, если команда уже была обработана
@@ -63,6 +64,9 @@ func (s *Service) Execute(ctx context.Context, commandID uuid.UUID, trip *model.
 	})
 	if err != nil {
 		return false, fmt.Errorf("process command: %w", err)
+	}
+	if !duplicate && s.onCreated != nil {
+		s.onCreated(ctx)
 	}
 	return duplicate, nil
 }
