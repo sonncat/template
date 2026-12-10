@@ -3,6 +3,7 @@ package save
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,7 +41,8 @@ func (u *UseCase) Execute(
 		}
 	}
 
-	if position.Latitude < -90 || position.Latitude > 90 ||
+	if math.IsNaN(position.Latitude) || math.IsNaN(position.Longitude) ||
+		position.Latitude < -90 || position.Latitude > 90 ||
 		position.Longitude < -180 || position.Longitude > 180 {
 		return nil, &domain.ValidationError{
 			Field:   "coordinates",

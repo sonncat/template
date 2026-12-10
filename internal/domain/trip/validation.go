@@ -1,6 +1,8 @@
 package trip
 
 import (
+	"math"
+
 	"github.com/google/uuid"
 
 	"github.com/sonncat/template/internal/domain/validation"
@@ -25,7 +27,8 @@ func (t *Trip) Validate() error {
 		}
 	}
 
-	if t.StartLatitude < -90 || t.StartLatitude > 90 ||
+	if math.IsNaN(t.StartLatitude) || math.IsNaN(t.StartLongitude) ||
+		t.StartLatitude < -90 || t.StartLatitude > 90 ||
 		t.StartLongitude < -180 || t.StartLongitude > 180 {
 		return &validation.Error{
 			Field:   "start_point",
@@ -33,7 +36,8 @@ func (t *Trip) Validate() error {
 		}
 	}
 
-	if t.EndLatitude < -90 || t.EndLatitude > 90 ||
+	if math.IsNaN(t.EndLatitude) || math.IsNaN(t.EndLongitude) ||
+		t.EndLatitude < -90 || t.EndLatitude > 90 ||
 		t.EndLongitude < -180 || t.EndLongitude > 180 {
 		return &validation.Error{
 			Field:   "end_point",
