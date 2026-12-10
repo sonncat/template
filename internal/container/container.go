@@ -129,6 +129,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 		cfg.BrokerBrokers,
 		cfg.TripEventsTopic,
 		cfg.BrokerPublishTimeout,
+		telemetryProviders.Tracer.Tracer("trip-service/events"),
 	)
 	if err != nil {
 		_ = telemetryProviders.Shutdown(ctx)
@@ -323,7 +324,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*Contain
 	consumer, err := tripcommands.NewConsumer(
 		cfg.BrokerBrokers, cfg.TripCommandsTopic, cfg.ConsumerGroup, cfg.TripCommandsDLQTopic,
 		int(cfg.ConsumerWorkers), int(cfg.ConsumerBatchSize), cfg.DB.QueryTimeout, cfg.BrokerPublishTimeout, cfg.ConsumerReconnectInterval,
-		commandService, telemetryProviders.Meter.Meter("trip-service/commands"), logger,
+		commandService, telemetryProviders.Meter.Meter("trip-service/commands"), logger, telemetryProviders.Tracer.Tracer("trip-service/commands"),
 	)
 	if err != nil {
 		grpcServer.Stop()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Consumer управляет Kafka-клиентом и циклом обработки команд
@@ -23,7 +24,7 @@ type Consumer struct {
 }
 
 // NewConsumer создаёт клиент с ручным подтверждением offset
-func NewConsumer(brokers []string, topic, group, dlqTopic string, workers, batchSize int, processTimeout, publishTimeout, reconnectDelay time.Duration, executor commandExecutor, meter metric.Meter, logger *slog.Logger) (*Consumer, error) {
+func NewConsumer(brokers []string, topic, group, dlqTopic string, workers, batchSize int, processTimeout, publishTimeout, reconnectDelay time.Duration, executor commandExecutor, meter metric.Meter, logger *slog.Logger, tracers ...trace.Tracer) (*Consumer, error) {
 	if reconnectDelay <= 0 {
 		return nil, fmt.Errorf("reconnect delay must be positive")
 	}
@@ -32,7 +33,7 @@ func NewConsumer(brokers []string, topic, group, dlqTopic string, workers, batch
 		if err != nil {
 			return nil, nil, fmt.Errorf("create commands consumer: %w", err)
 		}
-		processor, err := NewProcessor(executor, client, dlqTopic, processTimeout, publishTimeout, meter, logger)
+		processor, err := NewProcessor(executor, client, dlqTopic, processTimeout, publishTimeout, meter, logger, tracers...)
 		if err != nil {
 			client.Close()
 			return nil, nil, err

@@ -8,6 +8,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/sonncat/template/internal/model"
 )
@@ -38,10 +43,11 @@ type Producer struct {
 	sender  recordProducer
 	topic   string
 	timeout time.Duration
+	tracer  trace.Tracer
 }
 
 // NewProducer создаёт клиент брокера
-func NewProducer(brokers []string, topic string, timeout time.Duration) (*Producer, error) {
+func NewProducer(brokers []string, topic string, timeout time.Duration, tracer trace.Tracer) (*Producer, error) {
 	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
 	if err != nil {
 		return nil, fmt.Errorf("create Kafka producer: %w", err)
@@ -52,6 +58,7 @@ func NewProducer(brokers []string, topic string, timeout time.Duration) (*Produc
 		sender:  client,
 		topic:   topic,
 		timeout: timeout,
+		tracer:  tracer,
 	}, nil
 }
 
@@ -65,6 +72,13 @@ func (p *Producer) PublishCompleted(ctx context.Context, trip *model.Trip) error
 	if trip == nil || trip.FinishedAt == nil {
 		return fmt.Errorf("create trip completed event: finished trip is required")
 	}
+
+	tracer := p.tracer
+	if tracer == nil {
+		tracer = noop.NewTracerProvider().Tracer("trip-service/events")
+	}
+	ctx, span := tracer.Start(ctx, "publish "+p.topic, trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(attribute.String("messaging.system", "kafka"), attribute.String("messaging.destination.name", p.topic)))
+	defer span.End()
 
 	eventID := uuid.NewString()
 
@@ -96,10 +110,18 @@ func (p *Producer) PublishCompleted(ctx context.Context, trip *model.Trip) error
 		},
 	}
 
+	carrier := propagation.MapCarrier{}
+	propagation.TraceContext{}.Inject(ctx, carrier)
+	for key, value := range carrier {
+		record.Headers = append(record.Headers, kgo.RecordHeader{Key: key, Value: []byte(value)})
+	}
+
 	publishCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 
 	if err := p.sender.ProduceSync(publishCtx, record).FirstErr(); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "publish failed")
 		return fmt.Errorf("publish trip completed event: %w", err)
 	}
 

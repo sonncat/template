@@ -17,7 +17,7 @@ func TestRunnerProcessesBatchBeforeStopping(t *testing.T) {
 	batch := NewMockbatchHandler(ctrl)
 	pollCtx, stop := context.WithCancel(context.Background())
 	defer stop()
-	record := &kgo.Record{Topic: "trip.commands.v1", Partition: 0, Offset: 1}
+	record := &kgo.Record{Topic: testCommandsTopic, Partition: 0, Offset: 1}
 	fetches := kgo.Fetches{{Topics: []kgo.FetchTopic{{Topic: record.Topic, Partitions: []kgo.FetchPartition{{Partition: record.Partition, Records: []*kgo.Record{record}}}}}}}
 	client.EXPECT().PollRecords(gomock.Any(), 10).DoAndReturn(func(context.Context, int) kgo.Fetches { stop(); return fetches })
 	batch.EXPECT().Process(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, records []*kgo.Record) error {

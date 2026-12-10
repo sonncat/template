@@ -10,7 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/sonncat/template/internal/model"
 )
@@ -34,15 +38,20 @@ type Processor struct {
 	publishTimeout    time.Duration
 	consumed          metric.Int64Counter
 	logger            *slog.Logger
+	tracer            trace.Tracer
 }
 
 // NewProcessor создаёт обработчик сообщений
-func NewProcessor(commands commandExecutor, dlq dlqSender, dlqTopic string, processingTimeout, publishTimeout time.Duration, meter metric.Meter, logger *slog.Logger) (*Processor, error) {
+func NewProcessor(commands commandExecutor, dlq dlqSender, dlqTopic string, processingTimeout, publishTimeout time.Duration, meter metric.Meter, logger *slog.Logger, tracers ...trace.Tracer) (*Processor, error) {
 	consumed, err := meter.Int64Counter("tripgo.commands.consumed", metric.WithDescription("Processed trip commands"))
 	if err != nil {
 		return nil, fmt.Errorf("create commands counter: %w", err)
 	}
-	return &Processor{commands: commands, dlq: dlq, dlqTopic: dlqTopic, processingTimeout: processingTimeout, publishTimeout: publishTimeout, consumed: consumed, logger: logger}, nil
+	tracer := noop.NewTracerProvider().Tracer("trip-service/commands")
+	if len(tracers) > 0 && tracers[0] != nil {
+		tracer = tracers[0]
+	}
+	return &Processor{tracer: tracer, commands: commands, dlq: dlq, dlqTopic: dlqTopic, processingTimeout: processingTimeout, publishTimeout: publishTimeout, consumed: consumed, logger: logger}, nil
 }
 
 // Handle возвращает nil только после обработки или подтверждённой отправки в DLQ
@@ -50,6 +59,13 @@ func (p *Processor) Handle(ctx context.Context, record *kgo.Record) error {
 	if record == nil {
 		return fmt.Errorf("record is required")
 	}
+	carrier := propagation.MapCarrier{}
+	for _, header := range record.Headers {
+		carrier[header.Key] = string(header.Value)
+	}
+	ctx = propagation.TraceContext{}.Extract(ctx, carrier)
+	ctx, span := p.tracer.Start(ctx, "process "+record.Topic, trace.WithSpanKind(trace.SpanKindConsumer), trace.WithAttributes(attribute.String("messaging.system", "kafka"), attribute.String("messaging.destination.name", record.Topic)))
+	defer span.End()
 	commandID, trip, err := DecodeCommand(record.Value)
 	reason := "invalid_command"
 	if err == nil {
@@ -67,6 +83,8 @@ func (p *Processor) Handle(ctx context.Context, record *kgo.Record) error {
 		}
 		reason = "processing_error"
 	}
+	span.RecordError(err)
+	span.SetStatus(codes.Error, "command processing failed")
 	p.logger.ErrorContext(ctx, "send command to DLQ", "topic", record.Topic, "partition", record.Partition, "offset", record.Offset, "error", err)
 	headers := append([]kgo.RecordHeader(nil), record.Headers...)
 	headers = append(headers,

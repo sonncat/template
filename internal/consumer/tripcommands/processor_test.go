@@ -27,7 +27,7 @@ func TestProcessorSendsInvalidMessageToDLQ(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	executor := NewMockcommandExecutor(ctrl)
 	sender := NewMockdlqSender(ctrl)
-	input := &kgo.Record{Topic: "trip.commands.v1", Partition: 2, Offset: 42, Key: []byte("key"), Value: []byte("bad json")}
+	input := &kgo.Record{Topic: testCommandsTopic, Partition: 2, Offset: 42, Key: []byte("key"), Value: []byte("bad json")}
 	sender.EXPECT().ProduceSync(gomock.Any(), gomock.Any()).DoAndReturn(func(ctx context.Context, records ...*kgo.Record) kgo.ProduceResults {
 		if _, ok := ctx.Deadline(); !ok {
 			t.Error("DLQ context has no deadline")
