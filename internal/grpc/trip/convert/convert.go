@@ -3,6 +3,7 @@ package convert
 import (
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/sonncat/template/internal/domain/trip"
@@ -21,12 +22,12 @@ func Trip(value *model.Trip) *tripv1.Trip {
 		UserId:   value.UserID.String(),
 		DriverId: value.DriverID.String(),
 		StartPoint: &tripv1.Coordinates{
-			Latitude:  value.StartLatitude,
-			Longitude: value.StartLongitude,
+			Latitude:  proto.Float64(value.StartLatitude),
+			Longitude: proto.Float64(value.StartLongitude),
 		},
 		EndPoint: &tripv1.Coordinates{
-			Latitude:  value.EndLatitude,
-			Longitude: value.EndLongitude,
+			Latitude:  proto.Float64(value.EndLatitude),
+			Longitude: proto.Float64(value.EndLongitude),
 		},
 		Price:     value.Price,
 		Status:    tripStatus(value.Status),
@@ -54,8 +55,8 @@ func Position(value *model.Position) *tripv1.Position {
 		Id:     value.ID,
 		TripId: value.TripID.String(),
 		Coordinates: &tripv1.Coordinates{
-			Latitude:  value.Latitude,
-			Longitude: value.Longitude,
+			Latitude:  proto.Float64(value.Latitude),
+			Longitude: proto.Float64(value.Longitude),
 		},
 		RecordedAt: timestamp(value.RecordedAt),
 	}

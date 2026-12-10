@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/sonncat/template/internal/domain"
@@ -37,9 +38,9 @@ func TestCreateTripRequest(t *testing.T) {
 	request := &tripv1.CreateTripRequest{
 		UserId:     userID.String(),
 		DriverId:   driverID.String(),
-		StartPoint: &tripv1.Coordinates{Latitude: 0, Longitude: 0},
-		EndPoint:   &tripv1.Coordinates{Latitude: 59.9, Longitude: 30.3},
-		Price:      1450,
+		StartPoint: &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
+		EndPoint:   &tripv1.Coordinates{Latitude: proto.Float64(59.9), Longitude: proto.Float64(30.3)},
+		Price:      proto.Int64(1450),
 	}
 
 	got, err := CreateTripRequest(request)
@@ -70,7 +71,7 @@ func TestAddPositionRequest(t *testing.T) {
 
 	request := &tripv1.AddPositionRequest{
 		TripId:      tripID.String(),
-		Coordinates: &tripv1.Coordinates{Latitude: 0, Longitude: 0},
+		Coordinates: &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
 		RecordedAt:  timestamppb.New(recordedAt),
 	}
 

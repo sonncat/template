@@ -10,6 +10,7 @@ import (
 	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/sonncat/template/internal/domain"
 	"github.com/sonncat/template/internal/domain/trip"
@@ -29,9 +30,9 @@ func TestHandleCreatesTrip(t *testing.T) {
 	request := &tripv1.CreateTripRequest{
 		UserId:     userID.String(),
 		DriverId:   driverID.String(),
-		StartPoint: &tripv1.Coordinates{Latitude: 59.9, Longitude: 30.3},
-		EndPoint:   &tripv1.Coordinates{Latitude: 60.0, Longitude: 30.4},
-		Price:      1450,
+		StartPoint: &tripv1.Coordinates{Latitude: proto.Float64(59.9), Longitude: proto.Float64(30.3)},
+		EndPoint:   &tripv1.Coordinates{Latitude: proto.Float64(60.0), Longitude: proto.Float64(30.4)},
+		Price:      proto.Int64(1450),
 	}
 
 	expected := &model.Trip{
@@ -86,8 +87,8 @@ func TestHandleRejectsInvalidRequest(t *testing.T) {
 	request := &tripv1.CreateTripRequest{
 		UserId:     "invalid",
 		DriverId:   uuid.NewString(),
-		StartPoint: &tripv1.Coordinates{},
-		EndPoint:   &tripv1.Coordinates{},
+		StartPoint: &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
+		EndPoint:   &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
 	}
 
 	response, err := New(usecase, time.Second).Handle(context.Background(), request)
@@ -136,8 +137,9 @@ func TestHandleMapsUseCaseErrors(t *testing.T) {
 			request := &tripv1.CreateTripRequest{
 				UserId:     uuid.NewString(),
 				DriverId:   uuid.NewString(),
-				StartPoint: &tripv1.Coordinates{},
-				EndPoint:   &tripv1.Coordinates{},
+				StartPoint: &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
+				EndPoint:   &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
+				Price:      proto.Int64(0),
 			}
 
 			response, err := New(usecase, time.Second).Handle(context.Background(), request)

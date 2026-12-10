@@ -9,6 +9,7 @@ import (
 	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/sonncat/template/internal/domain"
@@ -27,7 +28,7 @@ func TestHandleSavesPosition(t *testing.T) {
 
 	request := &tripv1.AddPositionRequest{
 		TripId:      tripID.String(),
-		Coordinates: &tripv1.Coordinates{Latitude: 59.9, Longitude: 30.3},
+		Coordinates: &tripv1.Coordinates{Latitude: proto.Float64(59.9), Longitude: proto.Float64(30.3)},
 		RecordedAt:  timestamppb.New(recordedAt),
 	}
 
@@ -64,8 +65,8 @@ func TestHandleSavesPosition(t *testing.T) {
 		t.Errorf("unexpected response: %+v", response)
 	}
 
-	if response.Coordinates.Latitude != 59.9 ||
-		response.Coordinates.Longitude != 30.3 {
+	if response.Coordinates.GetLatitude() != 59.9 ||
+		response.Coordinates.GetLongitude() != 30.3 {
 		t.Errorf("unexpected coordinates: %+v", response.Coordinates)
 	}
 
@@ -82,7 +83,7 @@ func TestHandleRejectsInvalidRequest(t *testing.T) {
 
 	request := &tripv1.AddPositionRequest{
 		TripId:      "invalid",
-		Coordinates: &tripv1.Coordinates{},
+		Coordinates: &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
 		RecordedAt:  timestamppb.Now(),
 	}
 
@@ -125,7 +126,7 @@ func TestHandleMapsUseCaseErrors(t *testing.T) {
 
 			request := &tripv1.AddPositionRequest{
 				TripId:      uuid.NewString(),
-				Coordinates: &tripv1.Coordinates{},
+				Coordinates: &tripv1.Coordinates{Latitude: proto.Float64(0), Longitude: proto.Float64(0)},
 				RecordedAt:  timestamppb.Now(),
 			}
 

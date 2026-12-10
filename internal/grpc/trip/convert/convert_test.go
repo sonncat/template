@@ -42,11 +42,11 @@ func TestTrip(t *testing.T) {
 		t.Errorf("unexpected IDs: %+v", got)
 	}
 
-	if got.StartPoint.Latitude != 59.9 || got.StartPoint.Longitude != 30.3 {
+	if got.StartPoint.GetLatitude() != 59.9 || got.StartPoint.GetLongitude() != 30.3 {
 		t.Errorf("unexpected start point: %+v", got.StartPoint)
 	}
 
-	if got.EndPoint.Latitude != 60.0 || got.EndPoint.Longitude != 30.4 {
+	if got.EndPoint.GetLatitude() != 60.0 || got.EndPoint.GetLongitude() != 30.4 {
 		t.Errorf("unexpected end point: %+v", got.EndPoint)
 	}
 
@@ -104,7 +104,7 @@ func TestPosition(t *testing.T) {
 		t.Errorf("unexpected IDs: %+v", got)
 	}
 
-	if got.Coordinates.Latitude != 59.9 || got.Coordinates.Longitude != 30.3 {
+	if got.Coordinates.GetLatitude() != 59.9 || got.Coordinates.GetLongitude() != 30.3 {
 		t.Errorf("unexpected coordinates: %+v", got.Coordinates)
 	}
 
