@@ -73,6 +73,14 @@ func TestSavePositionUpdatesTimeAndRollsBack(t *testing.T) {
 		t.Fatalf("create trip: %v", err)
 	}
 
+	before, err := repo.GetByID(ctx, trip.ID)
+	if err != nil {
+		t.Fatalf("get trip before position: %v", err)
+	}
+	if before.LastPositionAt != nil {
+		t.Fatalf("last_position_at before position = %v, want nil", before.LastPositionAt)
+	}
+
 	freshTime := startedAt.Add(30 * time.Minute)
 	oldTime := startedAt.Add(10 * time.Minute)
 
@@ -100,6 +108,14 @@ func TestSavePositionUpdatesTimeAndRollsBack(t *testing.T) {
 	}
 	if err := save(old); err != nil {
 		t.Fatalf("save old position: %v", err)
+	}
+
+	loaded, err := repo.GetByID(ctx, trip.ID)
+	if err != nil {
+		t.Fatalf("get trip after positions: %v", err)
+	}
+	if loaded.LastPositionAt == nil || !loaded.LastPositionAt.Equal(freshTime) {
+		t.Errorf("trip last_position_at = %v, want %v", loaded.LastPositionAt, freshTime)
 	}
 
 	var lastPositionAt time.Time

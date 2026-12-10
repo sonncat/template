@@ -21,6 +21,7 @@ func TestTrip(t *testing.T) {
 	driverID := uuid.New()
 	startedAt := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	finishedAt := startedAt.Add(time.Hour)
+	lastPositionAt := startedAt.Add(30 * time.Minute)
 
 	got := Trip(&model.Trip{
 		ID:             id,
@@ -34,6 +35,7 @@ func TestTrip(t *testing.T) {
 		Status:         trip.StatusCompleted,
 		StartedAt:      startedAt,
 		FinishedAt:     &finishedAt,
+		LastPositionAt: &lastPositionAt,
 	})
 
 	if got.Id != id.String() || got.UserId != userID.String() || got.DriverId != driverID.String() {
@@ -59,12 +61,16 @@ func TestTrip(t *testing.T) {
 	if got.FinishedAt == nil || !got.FinishedAt.AsTime().Equal(finishedAt) {
 		t.Errorf("unexpected finished_at: %v", got.FinishedAt)
 	}
+
+	if got.LastPositionAt == nil || !got.LastPositionAt.AsTime().Equal(lastPositionAt) {
+		t.Errorf("unexpected last_position_at: %v", got.LastPositionAt)
+	}
 }
 
 func TestTripZeroTimesAndStatus(t *testing.T) {
 	got := Trip(&model.Trip{})
 
-	if got.StartedAt != nil || got.FinishedAt != nil {
+	if got.StartedAt != nil || got.FinishedAt != nil || got.LastPositionAt != nil {
 		t.Errorf("zero times must be absent: %+v", got)
 	}
 

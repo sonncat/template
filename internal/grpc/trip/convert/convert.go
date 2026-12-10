@@ -37,6 +37,10 @@ func Trip(value *model.Trip) *tripv1.Trip {
 		result.FinishedAt = timestamp(*value.FinishedAt)
 	}
 
+	if value.LastPositionAt != nil {
+		result.LastPositionAt = timestamp(*value.LastPositionAt)
+	}
+
 	return result
 }
 

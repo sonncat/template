@@ -50,14 +50,15 @@ func (h *Handler) Handle(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
 
 func toAPITrip(trip *model.Trip) api.Trip {
 	return api.Trip{
-		Id:         trip.ID,
-		UserId:     trip.UserID,
-		DriverId:   trip.DriverID,
-		StartPoint: api.Coordinates{Latitude: trip.StartLatitude, Longitude: trip.StartLongitude},
-		EndPoint:   api.Coordinates{Latitude: trip.EndLatitude, Longitude: trip.EndLongitude},
-		Price:      trip.Price,
-		Status:     api.TripStatus(trip.Status),
-		StartedAt:  trip.StartedAt,
-		FinishedAt: trip.FinishedAt,
+		Id:             trip.ID,
+		UserId:         trip.UserID,
+		DriverId:       trip.DriverID,
+		StartPoint:     api.Coordinates{Latitude: trip.StartLatitude, Longitude: trip.StartLongitude},
+		EndPoint:       api.Coordinates{Latitude: trip.EndLatitude, Longitude: trip.EndLongitude},
+		Price:          trip.Price,
+		Status:         api.TripStatus(trip.Status),
+		StartedAt:      trip.StartedAt,
+		FinishedAt:     trip.FinishedAt,
+		LastPositionAt: trip.LastPositionAt,
 	}
 }
